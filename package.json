@@ -1,0 +1,27 @@
+{
+  "name": "tixcore",
+  "version": "1.0.0",
+  "description": "TixCore — ticket booking backend, built level by level to learn backend engineering",
+  "main": "src/server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "dev": "node --env-file=.env --watch src/server.js",
+    "start": "node --env-file=.env src/server.js",
+    "pretest": "DB_NAME=tixcore_test node --env-file=.env scripts/reset-test-db.js",
+    "test": "DB_NAME=tixcore_test node --env-file=.env --test",
+    "db": "docker compose up -d"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "express": "^5.3.0",
+    "mysql2": "^3.26.6"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
