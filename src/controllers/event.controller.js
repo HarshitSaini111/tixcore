@@ -92,15 +92,24 @@ export async function seats(req, res) {
   });
 }
 
+// Loads the event and checks the logged-in organizer owns it: 404 if it doesn't exist, 403 if it isn't theirs.
+async function findOwnEvent(req) {
+  const event = await Event.findById(parseId(req.params.id));
+  if (!event) throw new AppError(404, "Event not found");
+  if (event.organizer_id !== req.user.id) throw new AppError(403, "You can only change your own events");
+  return event;
+}
+
 export async function create(req, res) {
   const body = req.body ?? {};
   validate(body, { partial: false });
-  const event = await Event.create(body);
+  // The owner comes from the token, never from the body, so nobody can create events in someone else's name.
+  const event = await Event.create(body, req.user.id);
   res.status(201).json({ data: event });
 }
 
 export async function update(req, res) {
-  const id = parseId(req.params.id);
+  const { id } = await findOwnEvent(req);
   const body = req.body ?? {};
   validate(body, { partial: true });
   const event = await Event.update(id, body);
@@ -109,9 +118,10 @@ export async function update(req, res) {
 }
 
 export async function remove(req, res) {
+  const { id } = await findOwnEvent(req);
   let deleted;
   try {
-    deleted = await Event.remove(parseId(req.params.id));
+    deleted = await Event.remove(id);
   } catch (err) {
     // The foreign keys from bookings block the delete; that's a conflict, not a server crash.
     if (err.code === "ER_ROW_IS_REFERENCED_2") throw new AppError(409, "Event has bookings and can't be deleted");

@@ -1,16 +1,11 @@
 import * as User from "../models/user.model.js";
-import { AppError } from "../middlewares/error.js";
 
-function parseId(raw) {
-  const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw new AppError(400, "User id must be a positive integer");
-  return id;
+// Both use req.user from the token, never an id from the URL,
+// so nobody can read another person's profile or bookings (that was the IDOR hole in Level 2).
+export function me(req, res) {
+  res.json({ data: req.user });
 }
 
-// Level 3 replaces the :id in the URL with the logged-in user, so nobody can read someone else's bookings.
-export async function bookings(req, res) {
-  const id = parseId(req.params.id);
-  const user = await User.findById(id);
-  if (!user) throw new AppError(404, "User not found");
-  res.json({ data: { user, bookings: await User.findBookings(id) } });
+export async function myBookings(req, res) {
+  res.json({ data: await User.findBookings(req.user.id) });
 }

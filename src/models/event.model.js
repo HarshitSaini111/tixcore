@@ -45,14 +45,14 @@ export async function findSeats(eventId) {
 
 // The event and its seats are saved together or not at all. If the seats insert fails halfway,
 // ROLLBACK removes the event too, so we never end up with an event that has missing seats.
-export async function create(data) {
+export async function create(data, organizerId) {
   const conn = await pool.getConnection(); // a transaction must run on one connection, not the pool
   try {
     await conn.beginTransaction();
     const [result] = await conn.query(
-      `INSERT INTO events (title, description, venue, city, starts_at, total_seats, price)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [data.title, data.description ?? null, data.venue, data.city, data.starts_at, data.total_seats, data.price ?? 0]
+      `INSERT INTO events (organizer_id, title, description, venue, city, starts_at, total_seats, price)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [organizerId, data.title, data.description ?? null, data.venue, data.city, data.starts_at, data.total_seats, data.price ?? 0]
     );
     const seats = Array.from({ length: data.total_seats }, (_, i) => [result.insertId, i + 1]);
     await conn.query("INSERT INTO seats (event_id, seat_number) VALUES ?", [seats]); // one bulk insert
