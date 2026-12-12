@@ -50,10 +50,10 @@ test("signup validates every field", async () => {
   });
   assert.equal(status, 400);
   assert.deepEqual(body.error.details, [
-    "name must be 1 to 100 characters",
-    "email must be a valid email address",
-    "password must be 8 to 72 characters",
-    "role must be one of: attendee, organizer",
+    { field: "name", message: "must not be empty" },
+    { field: "email", message: "must be a valid email address" },
+    { field: "password", message: "must be 8 to 72 characters" },
+    { field: "role", message: "must be one of: attendee, organizer" },
   ]);
   // 73 bytes: bcrypt would silently ignore the end, so it is refused
   const long = await send("POST", "/auth/signup", { name: "L", email: "l@example.com", password: "a".repeat(73) });

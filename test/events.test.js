@@ -32,8 +32,14 @@ test("create → read → update → delete an event", async () => {
 test("rejects bad input with 400 and a list of problems", async () => {
   const { status, body } = await send("POST", "/events", { title: "", total_seats: -5 }, rohan);
   assert.equal(status, 400);
-  assert.ok(body.error.details.includes("venue is required"));
-  assert.ok(body.error.details.includes("total_seats must be a whole number between 1 and 100000"));
+  assert.equal(body.error.code, "VALIDATION_FAILED");
+  assert.deepEqual(body.error.details, [
+    { field: "title", message: "must not be empty" },
+    { field: "venue", message: "is required" },
+    { field: "city", message: "is required" },
+    { field: "starts_at", message: "is required" },
+    { field: "total_seats", message: "must be a whole number between 1 and 100000" },
+  ]);
 });
 
 test("bad id and unknown route return clean errors", async () => {
@@ -44,21 +50,23 @@ test("bad id and unknown route return clean errors", async () => {
 
 // Each of these used to slip past validation and crash in MySQL with a 500.
 test("input MySQL would reject is a 400, never a 500", async () => {
+  const realDate = "must be a real date like 2027-01-20 19:00:00";
+  const priceRule = "must be a number between 0 and 99999999.99 with at most 2 decimals";
   const cases = [
-    [{ starts_at: "Jan 20 2027" }, "starts_at must be a real date like 2027-01-20 19:00:00"],
-    [{ starts_at: `${new Date().getFullYear() + 1}-02-30 10:00:00` }, "starts_at must be a real date like 2027-01-20 19:00:00"],
-    [{ starts_at: "2001-01-01 10:00:00" }, "starts_at must be in the future"],
-    [{ title: "a".repeat(151) }, "title must be at most 150 characters"],
-    [{ city: "c".repeat(81) }, "city must be at most 80 characters"],
-    [{ price: 1_000_000_000 }, "price must be a number between 0 and 99999999.99 with at most 2 decimals"],
-    [{ price: 9.999 }, "price must be a number between 0 and 99999999.99 with at most 2 decimals"],
-    [{ total_seats: 99_999_999_999 }, "total_seats must be a whole number between 1 and 100000"],
-    [{ description: { a: 1 } }, "description must be a string or null"],
+    [{ starts_at: "Jan 20 2027" }, "starts_at", realDate],
+    [{ starts_at: `${new Date().getFullYear() + 1}-02-30 10:00:00` }, "starts_at", realDate],
+    [{ starts_at: "2001-01-01 10:00:00" }, "starts_at", "must be in the future"],
+    [{ title: "a".repeat(151) }, "title", "must be at most 150 characters"],
+    [{ city: "c".repeat(81) }, "city", "must be at most 80 characters"],
+    [{ price: 1_000_000_000 }, "price", priceRule],
+    [{ price: 9.999 }, "price", priceRule],
+    [{ total_seats: 99_999_999_999 }, "total_seats", "must be a whole number between 1 and 100000"],
+    [{ description: { a: 1 } }, "description", "must be a string"],
   ];
-  for (const [override, message] of cases) {
+  for (const [override, field, message] of cases) {
     const { status, body } = await send("POST", "/events", { ...valid, ...override }, rohan);
     assert.equal(status, 400, JSON.stringify(override));
-    assert.deepEqual(body.error.details, [message]);
+    assert.deepEqual(body.error.details, [{ field, message }]);
   }
 });
 

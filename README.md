@@ -51,7 +51,16 @@ curl -X POST localhost:4000/api/events -H "Authorization: Bearer $TOKEN" -H 'Con
   -d '{"title":"Indie Night","venue":"Hard Rock Cafe","city":"Delhi","starts_at":"2027-03-01 19:00:00","total_seats":200,"price":799}'
 ```
 
-Errors always look the same: `{ "error": { "message": "...", "details": [...] } }`.
+Errors always look the same, so a frontend can handle them in one place:
+
+```json
+{ "error": { "code": "VALIDATION_FAILED", "message": "Validation failed",
+             "details": [{ "field": "title", "message": "must not be empty" }] } }
+```
+
+`code` is stable (use it in `if`/`switch`): `VALIDATION_FAILED`, `INVALID_BODY`, `INVALID_JSON`, `INVALID_ID`,
+`UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `ROUTE_NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`.
+`message` is for humans and may change.
 
 ## Project structure
 
@@ -63,7 +72,8 @@ src/
   routes/             URL + method → controller function
   controllers/        reads the request, validates, sends the response
   models/             the only place that writes SQL
-  middlewares/        error handling, auth (JWT + roles)
+  middlewares/        error handling, auth (JWT + roles), validation
+  schemas/            what each request body must look like (rules per field)
 db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
 db/test-db.sql        creates the separate test database
 scripts/              reset-test-db.js: rebuilds tixcore_test before every test run
@@ -75,7 +85,7 @@ test/                 tests (node:test, no extra libraries)
 - [x] **Level 1:** Events CRUD, REST design, MVC structure, central error handling
 - [x] **Level 2:** Users, seats and bookings tables, foreign keys, JOINs, transactions
 - [x] **Level 3:** JWT login, bcrypt password hashing, organizer vs attendee roles
-- [ ] **Level 4:** Validation layer and consistent error responses
+- [x] **Level 4:** Validation layer and consistent error responses
 - [ ] **Level 5:** Search, filters, pagination, database indexes
 - [ ] **Level 6:** Poster image upload
 - [ ] **Level 7:** Seat booking with transactions and row locking (no double-booking)
@@ -99,6 +109,7 @@ test/                 tests (node:test, no extra libraries)
 - **`available_seats` is computed, never stored:** counted from confirmed bookings on every read, so it can't drift out of sync.
 - **Event + seats are created in one transaction:** if the seats insert fails, `ROLLBACK` removes the event too.
 - **Foreign keys guard history:** an event or user with bookings can't be deleted (`409`), and `total_amount` is frozen at booking time.
+- **Validation is a middleware with a schema per route:** it reports every problem at once, trims strings, and drops unknown fields, so a client can't sneak in `id`, `organizer_id` or `created_at` (mass assignment). Built in ~100 lines instead of adding a library.
 - **Validation limits mirror the column types:** a 151-character title or a price above `DECIMAL(10,2)` is a 400 from the API, never a 500 from MySQL.
 - **Tests run on their own database:** `tixcore_test` is wiped and rebuilt before each run; the reset script refuses any name not ending in `_test`.
 - **MySQL in Docker on port 3307:** one command to set up, and it never clashes with a MySQL already on the laptop.

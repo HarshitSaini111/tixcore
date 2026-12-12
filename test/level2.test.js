@@ -61,7 +61,9 @@ test("creating an event creates its seats; deleting it removes them", async () =
 test("total_seats is fixed after creation", async () => {
   const { status, body } = await send("PATCH", "/events/2", { total_seats: 10 }, rohan);
   assert.equal(status, 400);
-  assert.deepEqual(body.error.details, ["total_seats can't be changed after the event is created"]);
+  assert.deepEqual(body.error.details, [
+    { field: "total_seats", message: "can't be changed after the event is created" },
+  ]);
 });
 
 test("an event with bookings can't be deleted (409), and nothing is lost", async () => {
@@ -72,8 +74,9 @@ test("an event with bookings can't be deleted (409), and nothing is lost", async
 });
 
 test("if creating the seats fails, the event is rolled back too", async (t) => {
-  const count = async () => (await pool.query("SELECT COUNT(*) AS n FROM events"))[0][0].n;
-  const before = await count();
+  // Count only this test's event: other test files create and delete events at the same time.
+  const title = "Rollback Probe";
+  const count = async () => (await pool.query("SELECT COUNT(*) AS n FROM events WHERE title = ?", [title]))[0][0].n;
 
   // Make only the seats INSERT fail, after the event INSERT has already run inside the transaction.
   const realGetConnection = pool.getConnection.bind(pool);
@@ -86,8 +89,8 @@ test("if creating the seats fails, the event is rolled back too", async (t) => {
   });
 
   await assert.rejects(
-    Event.create({ title: "Broken", venue: "V", city: "C", starts_at: "2030-01-01 10:00:00", total_seats: 3 }, 3),
+    Event.create({ title, venue: "V", city: "C", starts_at: "2030-01-01 10:00:00", total_seats: 3 }, 3),
     /seats insert failed/
   );
-  assert.equal(await count(), before); // ROLLBACK removed the event that was already inserted
+  assert.equal(await count(), 0); // ROLLBACK removed the event that was already inserted
 });
