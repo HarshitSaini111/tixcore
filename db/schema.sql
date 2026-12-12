@@ -1,4 +1,4 @@
--- Level 9: booking holds seats for 10 minutes; unpaid holds expire.
+-- Level 10: confirmation emails go through an outbox table and a background sender.
 -- Changing this file only affects a fresh database: run `npm run db:reset` after editing it.
 
 -- users comes first: events and bookings point at it.
@@ -78,6 +78,29 @@ CREATE TABLE IF NOT EXISTS booking_seats (
   PRIMARY KEY (booking_id, seat_id),
   CONSTRAINT fk_bs_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE,
   CONSTRAINT fk_bs_seat    FOREIGN KEY (seat_id)    REFERENCES seats(id)
+);
+
+-- Level 10: emails waiting to be sent (the "outbox").
+-- A row is written in the SAME transaction that confirms the booking, so either both happen or
+-- neither does: a confirmed booking can never lose its email, even if the server crashes right after.
+-- A background job sends the pending rows and retries failures.
+CREATE TABLE IF NOT EXISTS email_outbox (
+  id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  booking_id       INT UNSIGNED NOT NULL,
+  kind             ENUM('booking_confirmed') NOT NULL,
+  to_email         VARCHAR(255) NOT NULL,
+  subject          VARCHAR(255) NOT NULL,
+  text_body        TEXT         NOT NULL,
+  html_body        TEXT         NOT NULL,
+  status           ENUM('pending', 'sent', 'failed') NOT NULL DEFAULT 'pending',
+  attempts         TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  last_error       VARCHAR(500) NULL,
+  next_attempt_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP, -- pushed later after each failure (backoff)
+  sent_at          DATETIME     NULL,
+  created_at       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_outbox_booking_kind (booking_id, kind), -- one confirmation email per booking, ever
+  INDEX idx_outbox_due (status, next_attempt_at),       -- "what's due now?" for the job
+  CONSTRAINT fk_outbox_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
 );
 
 -- ---------- Sample data ----------

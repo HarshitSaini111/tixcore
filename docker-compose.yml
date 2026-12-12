@@ -19,5 +19,14 @@ services:
       interval: 5s
       retries: 20
 
+  # Fake email server for development: catches every email, sends nothing to the real world.
+  # Open http://localhost:8025 to read them.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    container_name: tixcore-mailpit
+    ports:
+      - "1025:1025" # SMTP: the app sends here
+      - "8025:8025" # web inbox + API
+
 volumes:
   mysql-data:

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { pool } from "../config/db.js";
 import { AppError } from "../middlewares/error.js";
+import { enqueueBookingConfirmed } from "./email.model.js";
 
 // How long seats stay held while the user pays.
 export const HOLD_MINUTES = Number(process.env.HOLD_MINUTES ?? 10);
@@ -187,6 +188,8 @@ export async function confirm({ bookingId, userId }) {
        WHERE id = ? AND user_id = ? AND status = 'pending' AND hold_expires_at > NOW()`,
       [bookingId, userId]
     );
+    // Only the request that actually confirmed it queues the email (never twice).
+    if (result.affectedRows === 1) await enqueueBookingConfirmed(conn, bookingId);
     await conn.commit();
     if (result.affectedRows === 0) {
       const now = await findById(bookingId);

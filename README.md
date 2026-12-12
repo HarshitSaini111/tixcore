@@ -14,7 +14,7 @@ Needs Node 22+ and Docker.
 ```bash
 cp .env.example .env     # then set real passwords in .env
 npm install
-npm run db               # starts MySQL in Docker on port 3307 and creates the tables
+npm run db               # starts MySQL (port 3307) and Mailpit (emails: http://localhost:8025) in Docker
 npm run db:reset         # wipes the dev database and rebuilds it from db/schema.sql
 npm run dev              # API on http://localhost:4000, restarts on file save
 npm test                 # resets the separate tixcore_test database, then runs the tests
@@ -109,11 +109,13 @@ src/
   server.js           starts the HTTP server
   app.js              builds the Express app (tests import this)
   config/db.js        MySQL connection pool
+  config/mailer.js    SMTP connection (nodemailer → Mailpit locally)
+  emails/             email templates (text + escaped HTML)
   routes/             URL + method → controller function
   controllers/        reads the request, validates, sends the response
   models/             the only place that writes SQL
   middlewares/        error handling, auth (JWT + roles), validation, uploads
-  jobs/               background jobs (expire unpaid holds every 30 s)
+  jobs/               background jobs (expire unpaid holds every 30 s, send queued emails every 5 s)
   schemas/            what each request body must look like (rules per field)
 db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
 db/test-db.sql        creates the separate test database
@@ -133,7 +135,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 7:** Seat booking with transactions and row locking (no double-booking)
 - [x] **Level 8:** Idempotent payments (a retry never books twice)
 - [x] **Level 9:** 10-minute seat holds that expire in the background
-- [ ] **Level 10:** Booking confirmation emails sent asynchronously
+- [x] **Level 10:** Booking confirmation emails sent asynchronously
 - [ ] **Level 11:** Rate limiting and security headers
 - [ ] **Level 12:** Caching popular events
 - [ ] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
@@ -145,6 +147,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - **SQL only in models, with `?` placeholders:** mysql2 escapes every value, which blocks SQL injection.
 - **`PATCH` updates only whitelisted columns:** a client can't overwrite `id` or `created_at`.
 - **No double booking, proven under load:** booking runs in a transaction that locks the requested seat rows with `SELECT … FOR UPDATE` (in seat order, so no deadlocks) and uses `READ COMMITTED`, so a request that waited for the lock sees the booking that just won. A test fires 30 requests for the same seat at once: exactly 1 succeeds. With the lock removed, 4–5 of them got the seat; with the default `REPEATABLE READ`, the same bug comes back.
+- **Confirmation emails use an outbox table:** paying writes the email into `email_outbox` in the *same transaction* that confirms the booking, so a booking can't be confirmed without its email (or the other way round), and a slow mail server never slows down the payment request. A job every 5 s picks due rows with `FOR UPDATE SKIP LOCKED` (two senders never take the same row), retries failures after 30 s, 1 m, 2 m, 4 m, and marks a row `failed` after 5 attempts. Organizer-typed text is HTML-escaped and line breaks are removed from the subject. Delivery is at-least-once: a crash between sending and marking `sent` can resend, so every retry carries the same `Message-ID`.
 - **Holds expire on time, not when a job gets around to it:** a hold counts only while `hold_expires_at > NOW()`, checked inside every "is this seat free?" query with MySQL's own clock. The 30-second background job just tidies the status to `expired`; correctness never depends on it running. Paying locks the hold's seats in the same order as booking, so a hold can't be paid and re-sold at the last instant.
 - **A retry never books twice:** bookings store the client's `Idempotency-Key` with a fingerprint of the request, under `UNIQUE (user_id, idempotency_key)`. Same key + same request returns the first booking; same key + different request is a `422`. When copies of one request race, the loser re-checks the key and answers with the winner's booking. Tests fire 10 identical requests at once and get one booking; without the `UNIQUE` key, 5 bookings shared one key.
 - **Passwords are bcrypt hashes (cost 10):** the password itself is never stored, logged or returned; passwords over 72 bytes are refused because bcrypt would silently cut them.
