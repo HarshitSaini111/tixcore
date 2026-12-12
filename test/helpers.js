@@ -11,9 +11,9 @@ after(async () => {
   await pool.end();
 });
 
-// send("POST", "/events", body, token) → { status, body }
-export async function send(method, path, body, token) {
-  const headers = { "Content-Type": "application/json" };
+// send("POST", "/events", body, token, extraHeaders) → { status, headers, body }
+export async function send(method, path, body, token, extraHeaders = {}) {
+  const headers = { "Content-Type": "application/json", ...extraHeaders };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(api + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();

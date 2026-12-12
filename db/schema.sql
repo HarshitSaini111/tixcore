@@ -1,4 +1,4 @@
--- Level 6: events can have an uploaded poster image.
+-- Level 8: bookings remember the client's Idempotency-Key, so a retry never books twice.
 -- Changing this file only affects a fresh database: run `npm run db:reset` after editing it.
 
 -- users comes first: events and bookings point at it.
@@ -53,7 +53,13 @@ CREATE TABLE IF NOT EXISTS bookings (
   status        ENUM('confirmed', 'cancelled') NOT NULL DEFAULT 'confirmed',
   -- What the user actually paid, frozen at booking time: a later price change must not rewrite history.
   total_amount  DECIMAL(10,2) NOT NULL,
+  -- Level 8: the client's Idempotency-Key and a fingerprint of what was asked for.
+  -- UNIQUE per user: a retried request can never create a second booking, even if retries race.
+  -- (NULL for the sample data; UNIQUE allows any number of NULLs.)
+  idempotency_key  VARCHAR(100) NULL,
+  request_hash     CHAR(64)     NULL,
   created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_bookings_user_idempotency (user_id, idempotency_key),
   -- RESTRICT (the default): you can't delete a user or event that still has bookings.
   CONSTRAINT fk_bookings_user  FOREIGN KEY (user_id)  REFERENCES users(id),
   CONSTRAINT fk_bookings_event FOREIGN KEY (event_id) REFERENCES events(id)

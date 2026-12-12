@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { pool } from "../config/db.js";
 import { AppError } from "../middlewares/error.js";
 
@@ -33,9 +34,48 @@ export const findById = async (id) => (await select("b.id = ?", [id]))[0] ?? nul
 // starts_at is stored as local time, like the validation that checked it, so compare in JS.
 const hasStarted = (startsAt) => new Date(startsAt.replace(" ", "T")) <= new Date();
 
+// ---------- Idempotency: a retried request returns the first result instead of booking again ----------
+
+// Fingerprint of what was asked for. Seats are sorted: [6, 5] and [5, 6] are the same request.
+const fingerprint = (eventId, seatNumbers) =>
+  createHash("sha256").update(JSON.stringify([eventId, [...seatNumbers].sort((a, b) => a - b)])).digest("hex");
+
+// If this user already used this key: same request → the original booking (replayed); different → 422.
+async function replay(userId, key, hash) {
+  const [[row]] = await pool.query(
+    "SELECT id, request_hash FROM bookings WHERE user_id = ? AND idempotency_key = ?",
+    [userId, key]
+  );
+  if (!row) return null;
+  if (row.request_hash !== hash) {
+    throw new AppError(422, "This Idempotency-Key was already used for a different booking", undefined, "IDEMPOTENCY_KEY_REUSED");
+  }
+  return row.id;
+}
+
+// Returns { bookingId, replayed }.
+export async function create({ userId, eventId, seatNumbers, idempotencyKey }) {
+  const hash = fingerprint(eventId, seatNumbers);
+  const earlier = await replay(userId, idempotencyKey, hash);
+  if (earlier) return { bookingId: earlier, replayed: true };
+
+  try {
+    return { bookingId: await book({ userId, eventId, seatNumbers, idempotencyKey, hash }), replayed: false };
+  } catch (err) {
+    // Two copies of the same request can race past the check above. The loser fails here, either on
+    // the UNIQUE key (ER_DUP_ENTRY) or because the winner just took the seats (SEAT_TAKEN).
+    // Look again: if the winner was the same request, answer with its booking instead of an error.
+    if (err.code === "ER_DUP_ENTRY" || err.code === "SEAT_TAKEN") {
+      const winner = await replay(userId, idempotencyKey, hash);
+      if (winner) return { bookingId: winner, replayed: true };
+    }
+    throw err;
+  }
+}
+
 // ---------- Booking seats: the part that must be safe when many people click at once ----------
 
-export async function create({ userId, eventId, seatNumbers }) {
+async function book({ userId, eventId, seatNumbers, idempotencyKey, hash }) {
   const conn = await pool.getConnection(); // a transaction must run on one connection
   try {
     // READ COMMITTED: each plain SELECT sees the latest committed data. Under MySQL's default
@@ -77,8 +117,9 @@ export async function create({ userId, eventId, seatNumbers }) {
 
     // The price is multiplied inside MySQL, so DECIMAL stays exact (no JS floating point).
     const [result] = await conn.query(
-      "INSERT INTO bookings (user_id, event_id, status, total_amount) SELECT ?, id, 'confirmed', price * ? FROM events WHERE id = ?",
-      [userId, seats.length, eventId]
+      `INSERT INTO bookings (user_id, event_id, status, total_amount, idempotency_key, request_hash)
+       SELECT ?, id, 'confirmed', price * ?, ?, ? FROM events WHERE id = ?`,
+      [userId, seats.length, idempotencyKey, hash, eventId]
     );
     await conn.query("INSERT INTO booking_seats (booking_id, seat_id) VALUES ?", [
       seatIds.map((seatId) => [result.insertId, seatId]),

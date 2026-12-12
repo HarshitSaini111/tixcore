@@ -1,12 +1,15 @@
 // Level 7: booking seats safely when many requests arrive at the same moment.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { send, get, login } from "./helpers.js";
 import { pool } from "../src/config/db.js";
 
 let rohan, eventId;
 const users = []; // tokens of 10 fresh attendees
-const book = (token, seat_numbers, id = eventId) => send("POST", `/events/${id}/bookings`, { seat_numbers }, token);
+// Every call is a new booking attempt, so it gets a fresh Idempotency-Key (see idempotency.test.js for retries).
+const book = (token, seat_numbers, id = eventId) =>
+  send("POST", `/events/${id}/bookings`, { seat_numbers }, token, { "Idempotency-Key": randomUUID() });
 
 before(async () => {
   rohan = await login("rohan@example.com");
