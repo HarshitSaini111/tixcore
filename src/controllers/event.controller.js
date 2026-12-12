@@ -37,6 +37,7 @@ function validate(body, { partial }) {
   const required = ["title", "venue", "city", "starts_at", "total_seats"];
 
   if (!partial) for (const f of required) if (!has(f)) errors.push(`${f} is required`);
+  if (partial && has("total_seats")) errors.push("total_seats can't be changed after the event is created");
 
   for (const [f, max] of Object.entries(TEXT_LIMITS)) {
     if (!has(f)) continue;
@@ -108,7 +109,14 @@ export async function update(req, res) {
 }
 
 export async function remove(req, res) {
-  const deleted = await Event.remove(parseId(req.params.id));
+  let deleted;
+  try {
+    deleted = await Event.remove(parseId(req.params.id));
+  } catch (err) {
+    // The foreign keys from bookings block the delete; that's a conflict, not a server crash.
+    if (err.code === "ER_ROW_IS_REFERENCED_2") throw new AppError(409, "Event has bookings and can't be deleted");
+    throw err;
+  }
   if (!deleted) throw new AppError(404, "Event not found");
   res.status(204).end();
 }

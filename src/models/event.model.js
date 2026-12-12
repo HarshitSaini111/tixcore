@@ -43,18 +43,35 @@ export async function findSeats(eventId) {
   return rows;
 }
 
+// The event and its seats are saved together or not at all. If the seats insert fails halfway,
+// ROLLBACK removes the event too, so we never end up with an event that has missing seats.
 export async function create(data) {
-  const [result] = await pool.query(
-    `INSERT INTO events (title, description, venue, city, starts_at, total_seats, price)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [data.title, data.description ?? null, data.venue, data.city, data.starts_at, data.total_seats, data.price ?? 0]
-  );
-  return findById(result.insertId);
+  const conn = await pool.getConnection(); // a transaction must run on one connection, not the pool
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.query(
+      `INSERT INTO events (title, description, venue, city, starts_at, total_seats, price)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [data.title, data.description ?? null, data.venue, data.city, data.starts_at, data.total_seats, data.price ?? 0]
+    );
+    const seats = Array.from({ length: data.total_seats }, (_, i) => [result.insertId, i + 1]);
+    await conn.query("INSERT INTO seats (event_id, seat_number) VALUES ?", [seats]); // one bulk insert
+    await conn.commit();
+    return findById(result.insertId);
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release(); // always hand the connection back, or the pool slowly runs dry
+  }
 }
+
+// total_seats is left out: the seats already exist as rows, so it is fixed after creation.
+const UPDATABLE_FIELDS = EVENT_FIELDS.filter((f) => f !== "total_seats");
 
 export async function update(id, data) {
   // Only whitelisted columns end up in the SQL, so the client can't set id or created_at.
-  const fields = EVENT_FIELDS.filter((f) => data[f] !== undefined);
+  const fields = UPDATABLE_FIELDS.filter((f) => data[f] !== undefined);
   if (fields.length === 0) return findById(id);
   const setClause = fields.map((f) => `${f} = ?`).join(", ");
   const [result] = await pool.query(`UPDATE events SET ${setClause} WHERE id = ?`, [

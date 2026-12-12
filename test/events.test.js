@@ -29,8 +29,8 @@ test("create → read → update → delete an event", async () => {
   const fetched = await fetch(`${base}/${event.id}`);
   assert.equal(fetched.status, 200);
 
-  const patched = await fetch(`${base}/${event.id}`, json("PATCH", { total_seats: 60 }));
-  assert.equal((await patched.json()).data.total_seats, 60);
+  const patched = await fetch(`${base}/${event.id}`, json("PATCH", { price: 349 }));
+  assert.equal((await patched.json()).data.price, "349.00");
 
   const deleted = await fetch(`${base}/${event.id}`, { method: "DELETE" });
   assert.equal(deleted.status, 204);
@@ -39,6 +39,7 @@ test("create → read → update → delete an event", async () => {
 
 test("rejects bad input with 400 and a list of problems", async () => {
   const res = await fetch(base, json("POST", { title: "", total_seats: -5 }));
+  // (total_seats is also fixed after creation; see level2.test.js)
   assert.equal(res.status, 400);
   const { error } = await res.json();
   assert.ok(error.details.includes("venue is required"));
