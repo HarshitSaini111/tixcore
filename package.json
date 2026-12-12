@@ -11,7 +11,8 @@
     "start": "node --env-file=.env src/server.js",
     "pretest": "DB_NAME=tixcore_test node --env-file=.env scripts/reset-test-db.js",
     "test": "DB_NAME=tixcore_test node --env-file=.env --test",
-    "db": "docker compose up -d"
+    "db": "docker compose up -d --wait",
+    "db:reset": "docker compose down -v && docker compose up -d --wait"
   },
   "keywords": [],
   "author": "",

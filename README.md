@@ -15,6 +15,7 @@ Needs Node 22+ and Docker.
 cp .env.example .env     # then set real passwords in .env
 npm install
 npm run db               # starts MySQL in Docker on port 3307 and creates the tables
+npm run db:reset         # wipes the dev database and rebuilds it from db/schema.sql
 npm run dev              # API on http://localhost:4000, restarts on file save
 npm test                 # resets the separate tixcore_test database, then runs the tests
 ```
@@ -50,7 +51,7 @@ src/
   controllers/        reads the request, validates, sends the response
   models/             the only place that writes SQL
   middlewares/        error handling (and later: auth, rate limiting)
-db/schema.sql         tables + sample data, loaded on first `npm run db`
+db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
 db/test-db.sql        creates the separate test database
 scripts/              reset-test-db.js: rebuilds tixcore_test before every test run
 test/                 tests (node:test, no extra libraries)
