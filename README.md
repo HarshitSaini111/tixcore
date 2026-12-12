@@ -32,7 +32,8 @@ npm test                 # resets the separate tixcore_test database, then runs 
 | 🔑 | GET | `/api/me` | The logged-in user |
 | 🔑 | GET | `/api/me/bookings` | The logged-in user's bookings, with event details and seat numbers |
 | 🔑 | POST | `/api/events/:id/bookings` | Book seats: `{ "seat_numbers": [12, 13] }` (1–10 seats) with an `Idempotency-Key` header; `409 SEAT_TAKEN` if any is gone |
-| 🔑 | POST | `/api/bookings/:id/cancel` | Cancel your booking; its seats become free again |
+| 🔑 | POST | `/api/bookings/:id/confirm` | Pay for a held booking (stands in for a payment callback); `409 HOLD_EXPIRED` if the 10 minutes ran out |
+| 🔑 | POST | `/api/bookings/:id/cancel` | Cancel your hold or booking; its seats become free again |
 | 🔓 | GET | `/api/events` | Search, filter, sort and page through events, with live `available_seats` |
 | 🔓 | GET | `/api/events/:id` | One event |
 | 🔓 | GET | `/api/events/:id/seats` | Seat map: every seat, `available` or `booked` |
@@ -44,6 +45,14 @@ npm test                 # resets the separate tixcore_test database, then runs 
 
 Book seats. Make up one `Idempotency-Key` per booking attempt and send the same one on every retry:
 a retry gets the original booking back (with `Idempotent-Replayed: true`) instead of booking again.
+A new booking is a **hold** (`status: "pending"`, `hold_seconds_left: 600`): the seats are yours for
+10 minutes. Confirm it to pay; if you don't, it expires and the seats go back on sale.
+
+```
+pending ──confirm──▶ confirmed ──cancel──▶ cancelled
+   │  └────cancel────────────────────────▶ cancelled
+   └──10 minutes pass──▶ expired
+```
 
 ```bash
 curl -X POST localhost:4000/api/events/1/bookings -H "Authorization: Bearer $TOKEN" \
@@ -104,6 +113,7 @@ src/
   controllers/        reads the request, validates, sends the response
   models/             the only place that writes SQL
   middlewares/        error handling, auth (JWT + roles), validation, uploads
+  jobs/               background jobs (expire unpaid holds every 30 s)
   schemas/            what each request body must look like (rules per field)
 db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
 db/test-db.sql        creates the separate test database
@@ -122,7 +132,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 6:** Poster image upload
 - [x] **Level 7:** Seat booking with transactions and row locking (no double-booking)
 - [x] **Level 8:** Idempotent payments (a retry never books twice)
-- [ ] **Level 9:** 10-minute seat holds that expire in the background
+- [x] **Level 9:** 10-minute seat holds that expire in the background
 - [ ] **Level 10:** Booking confirmation emails sent asynchronously
 - [ ] **Level 11:** Rate limiting and security headers
 - [ ] **Level 12:** Caching popular events
@@ -135,6 +145,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - **SQL only in models, with `?` placeholders:** mysql2 escapes every value, which blocks SQL injection.
 - **`PATCH` updates only whitelisted columns:** a client can't overwrite `id` or `created_at`.
 - **No double booking, proven under load:** booking runs in a transaction that locks the requested seat rows with `SELECT … FOR UPDATE` (in seat order, so no deadlocks) and uses `READ COMMITTED`, so a request that waited for the lock sees the booking that just won. A test fires 30 requests for the same seat at once: exactly 1 succeeds. With the lock removed, 4–5 of them got the seat; with the default `REPEATABLE READ`, the same bug comes back.
+- **Holds expire on time, not when a job gets around to it:** a hold counts only while `hold_expires_at > NOW()`, checked inside every "is this seat free?" query with MySQL's own clock. The 30-second background job just tidies the status to `expired`; correctness never depends on it running. Paying locks the hold's seats in the same order as booking, so a hold can't be paid and re-sold at the last instant.
 - **A retry never books twice:** bookings store the client's `Idempotency-Key` with a fingerprint of the request, under `UNIQUE (user_id, idempotency_key)`. Same key + same request returns the first booking; same key + different request is a `422`. When copies of one request race, the loser re-checks the key and answers with the winner's booking. Tests fire 10 identical requests at once and get one booking; without the `UNIQUE` key, 5 bookings shared one key.
 - **Passwords are bcrypt hashes (cost 10):** the password itself is never stored, logged or returned; passwords over 72 bytes are refused because bcrypt would silently cut them.
 - **JWT holds only the user id, expires in 1 hour, and the algorithm is pinned to HS256:** forged, `alg: none` and expired tokens are rejected. The user is reloaded on every request, so a deleted account stops working at once.

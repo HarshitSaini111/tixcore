@@ -31,3 +31,8 @@ export async function create(req, res) {
 export async function cancel(req, res) {
   res.json({ data: await Booking.cancel({ bookingId: parseId(req.params.id), userId: req.user.id }) });
 }
+
+// POST /api/bookings/:id/confirm — stands in for "payment succeeded".
+export async function confirm(req, res) {
+  res.json({ data: await Booking.confirm({ bookingId: parseId(req.params.id), userId: req.user.id }) });
+}

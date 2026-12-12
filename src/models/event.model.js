@@ -1,16 +1,18 @@
 import { pool } from "../config/db.js";
+import { HOLDS_SEATS } from "./booking.model.js";
 
 // Model = the only place that talks SQL. Controllers never write queries.
 // Always use ? placeholders: mysql2 escapes the values, which blocks SQL injection.
 
 export const EVENT_FIELDS = ["title", "description", "venue", "city", "starts_at", "total_seats", "price"];
 
-// Seats held by a confirmed booking. Cancelled bookings don't count, so their seats are free again.
+// Seats held by a paid booking or a hold that hasn't run out. Cancelled and expired bookings
+// don't count, so their seats are free again.
 const TAKEN_SEATS = `
-  SELECT bs.seat_id, b.event_id
+  SELECT bs.seat_id, b.event_id, b.status
   FROM booking_seats bs
   JOIN bookings b ON b.id = bs.booking_id
-  WHERE b.status = 'confirmed'`;
+  WHERE ${HOLDS_SEATS}`;
 
 // Every event row plus a live count of free seats, worked out from the bookings, never stored.
 const EVENT_WITH_AVAILABILITY = `
@@ -75,12 +77,12 @@ export async function findById(id) {
   return rows[0] ?? null;
 }
 
-// The seat map: every seat of the event, marked available or booked.
+// The seat map: every seat of the event, marked available, held (someone is paying) or booked.
 // LEFT JOIN keeps seats that have no booking; for those, taken.seat_id is NULL.
 export async function findSeats(eventId) {
   const [rows] = await pool.query(
     `SELECT s.id, s.seat_number,
-            IF(taken.seat_id IS NULL, 'available', 'booked') AS status
+            CASE taken.status WHEN 'confirmed' THEN 'booked' WHEN 'pending' THEN 'held' ELSE 'available' END AS status
      FROM seats s
      LEFT JOIN (${TAKEN_SEATS}) taken ON taken.seat_id = s.id
      WHERE s.event_id = ?

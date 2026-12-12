@@ -2,13 +2,27 @@ import { createHash } from "node:crypto";
 import { pool } from "../config/db.js";
 import { AppError } from "../middlewares/error.js";
 
+// How long seats stay held while the user pays.
+export const HOLD_MINUTES = Number(process.env.HOLD_MINUTES ?? 10);
+
+// THE rule for "this booking is holding its seats": paid, or a hold whose time hasn't run out.
+// Every query that asks "is this seat free?" uses it. Checking the time right here means an
+// expired hold frees its seats at that very second, without waiting for the background job.
+// Both sides use MySQL's clock (NOW()), so the app server's time zone can't skew it.
+export const HOLDS_SEATS = "(b.status = 'confirmed' OR (b.status = 'pending' AND b.hold_expires_at > NOW()))";
+
 // ---------- Reading ----------
 
 // One row per booking, with its event and seat numbers.
 // The JOINs fan out to one row per seat; GROUP BY folds them back into one row per booking.
 async function select(where, params) {
   const [rows] = await pool.query(
-    `SELECT b.id, b.user_id, b.status, b.total_amount, b.created_at,
+    // A pending hold whose time is up is shown as "expired" even before the job has updated the row.
+    `SELECT b.id, b.user_id,
+            IF(b.status = 'pending' AND b.hold_expires_at <= NOW(), 'expired', b.status) AS status,
+            IF(b.status = 'pending', GREATEST(TIMESTAMPDIFF(SECOND, NOW(), b.hold_expires_at), 0), NULL)
+              AS hold_seconds_left,
+            b.total_amount, b.created_at,
             e.id AS event_id, e.title AS event_title, e.venue, e.city, e.starts_at,
             GROUP_CONCAT(s.seat_number ORDER BY s.seat_number) AS seat_numbers
      FROM bookings b
@@ -107,7 +121,7 @@ async function book({ userId, eventId, seatNumbers, idempotencyKey, hash }) {
       `SELECT s.seat_number FROM booking_seats bs
        JOIN bookings b ON b.id = bs.booking_id
        JOIN seats s    ON s.id = bs.seat_id
-       WHERE b.status = 'confirmed' AND bs.seat_id IN (?)
+       WHERE ${HOLDS_SEATS} AND bs.seat_id IN (?)
        ORDER BY s.seat_number`,
       [seatIds]
     );
@@ -115,11 +129,12 @@ async function book({ userId, eventId, seatNumbers, idempotencyKey, hash }) {
       throw new AppError(409, "Some seats are already booked", { seat_numbers: taken.map((t) => t.seat_number) }, "SEAT_TAKEN");
     }
 
+    // A new booking is a *hold*: the seats are the user's for HOLD_MINUTES while they pay.
     // The price is multiplied inside MySQL, so DECIMAL stays exact (no JS floating point).
     const [result] = await conn.query(
-      `INSERT INTO bookings (user_id, event_id, status, total_amount, idempotency_key, request_hash)
-       SELECT ?, id, 'confirmed', price * ?, ?, ? FROM events WHERE id = ?`,
-      [userId, seats.length, idempotencyKey, hash, eventId]
+      `INSERT INTO bookings (user_id, event_id, status, hold_expires_at, total_amount, idempotency_key, request_hash)
+       SELECT ?, id, 'pending', NOW() + INTERVAL ? MINUTE, price * ?, ?, ? FROM events WHERE id = ?`,
+      [userId, HOLD_MINUTES, seats.length, idempotencyKey, hash, eventId]
     );
     await conn.query("INSERT INTO booking_seats (booking_id, seat_id) VALUES ?", [
       seatIds.map((seatId) => [result.insertId, seatId]),
@@ -135,17 +150,81 @@ async function book({ userId, eventId, seatNumbers, idempotencyKey, hash }) {
   }
 }
 
+// Loads the user's own booking. Someone else's booking looks exactly like a missing one,
+// so ids can't be probed.
+async function findOwn(bookingId, userId) {
+  const booking = await findById(bookingId);
+  if (!booking || booking.user_id !== userId) throw new AppError(404, "Booking not found");
+  return booking;
+}
+
+// Why an UPDATE matched nothing: turn the booking's current status into the right error.
+function closedError(status) {
+  if (status === "cancelled") return new AppError(409, "Booking is already cancelled", undefined, "ALREADY_CANCELLED");
+  return new AppError(409, "The 10-minute hold ran out; book the seats again", undefined, "HOLD_EXPIRED");
+}
+
+// ---------- Paying: pending → confirmed ----------
+
+export async function confirm({ bookingId, userId }) {
+  const booking = await findOwn(bookingId, userId);
+  if (booking.status === "confirmed") return booking; // paying twice changes nothing (idempotent)
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+    await conn.beginTransaction();
+    // Lock the same seat rows, in the same order, as a new booking would. While we hold them,
+    // nobody can grab these seats in the last instant before the hold ends.
+    await conn.query(
+      `SELECT s.id FROM seats s JOIN booking_seats bs ON bs.seat_id = s.id
+       WHERE bs.booking_id = ? ORDER BY s.seat_number FOR UPDATE`,
+      [bookingId]
+    );
+    // Only a hold that is still running can be paid. One statement checks and changes it.
+    const [result] = await conn.query(
+      `UPDATE bookings SET status = 'confirmed', hold_expires_at = NULL
+       WHERE id = ? AND user_id = ? AND status = 'pending' AND hold_expires_at > NOW()`,
+      [bookingId, userId]
+    );
+    await conn.commit();
+    if (result.affectedRows === 0) {
+      const now = await findById(bookingId);
+      if (now.status === "confirmed") return now; // a parallel confirm won; same result
+      throw closedError(now.status);
+    }
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+  return findById(bookingId);
+}
+
+// ---------- Cancelling: frees the seats ----------
+
 // One UPDATE does check-and-change atomically: two cancels at once can't both succeed.
 export async function cancel({ bookingId, userId }) {
-  const booking = await findById(bookingId);
-  // Someone else's booking looks exactly like a missing one, so ids can't be probed.
-  if (!booking || booking.user_id !== userId) throw new AppError(404, "Booking not found");
+  const booking = await findOwn(bookingId, userId);
   if (hasStarted(booking.event.starts_at)) throw new AppError(400, "This event has already started", undefined, "EVENT_STARTED");
 
   const [result] = await pool.query(
-    "UPDATE bookings SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'confirmed'",
+    `UPDATE bookings b SET b.status = 'cancelled' WHERE b.id = ? AND b.user_id = ? AND ${HOLDS_SEATS}`,
     [bookingId, userId]
   );
-  if (result.affectedRows === 0) throw new AppError(409, "Booking is already cancelled", undefined, "ALREADY_CANCELLED");
+  if (result.affectedRows === 0) throw closedError((await findById(bookingId)).status);
   return findById(bookingId);
+}
+
+// ---------- Background clean-up ----------
+
+// Marks holds whose time ran out as expired. Seats are already free the moment a hold ends
+// (see HOLDS_SEATS), so this only keeps the status column honest. Safe to run anywhere, any
+// number of times: running it twice changes nothing the second time.
+export async function expireHolds() {
+  const [result] = await pool.query(
+    "UPDATE bookings SET status = 'expired' WHERE status = 'pending' AND hold_expires_at <= NOW()"
+  );
+  return result.affectedRows;
 }

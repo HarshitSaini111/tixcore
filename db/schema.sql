@@ -1,4 +1,4 @@
--- Level 8: bookings remember the client's Idempotency-Key, so a retry never books twice.
+-- Level 9: booking holds seats for 10 minutes; unpaid holds expire.
 -- Changing this file only affects a fresh database: run `npm run db:reset` after editing it.
 
 -- users comes first: events and bookings point at it.
@@ -50,7 +50,10 @@ CREATE TABLE IF NOT EXISTS bookings (
   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id       INT UNSIGNED NOT NULL,
   event_id      INT UNSIGNED NOT NULL,
-  status        ENUM('confirmed', 'cancelled') NOT NULL DEFAULT 'confirmed',
+  -- pending = seats held while the user pays; confirmed = paid; expired = hold ran out; cancelled = by the user.
+  status        ENUM('pending', 'confirmed', 'cancelled', 'expired') NOT NULL DEFAULT 'pending',
+  -- Level 9: when a pending hold stops counting. Set by MySQL's own clock (NOW() + 10 min), compared with NOW().
+  hold_expires_at  DATETIME  NULL,
   -- What the user actually paid, frozen at booking time: a later price change must not rewrite history.
   total_amount  DECIMAL(10,2) NOT NULL,
   -- Level 8: the client's Idempotency-Key and a fingerprint of what was asked for.
@@ -60,6 +63,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   request_hash     CHAR(64)     NULL,
   created_at    TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_bookings_user_idempotency (user_id, idempotency_key),
+  -- For the background job: "pending holds that have expired" is a quick index range, not a table scan.
+  INDEX idx_bookings_status_hold (status, hold_expires_at),
   -- RESTRICT (the default): you can't delete a user or event that still has bookings.
   CONSTRAINT fk_bookings_user  FOREIGN KEY (user_id)  REFERENCES users(id),
   CONSTRAINT fk_bookings_event FOREIGN KEY (event_id) REFERENCES events(id)

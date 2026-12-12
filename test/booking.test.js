@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { send, get, login } from "./helpers.js";
 import { pool } from "../src/config/db.js";
+import { HOLDS_SEATS } from "../src/models/booking.model.js";
 
 let rohan, eventId;
 const users = []; // tokens of 10 fresh attendees
@@ -24,11 +25,11 @@ before(async () => {
   }
 });
 
-// The rule that must never break: a seat is in at most one confirmed booking.
+// The rule that must never break: a seat is in at most one active booking (held or paid).
 async function doubleBookedSeats() {
   const [rows] = await pool.query(
     `SELECT bs.seat_id, COUNT(*) AS n FROM booking_seats bs JOIN bookings b ON b.id = bs.booking_id
-     WHERE b.status = 'confirmed' GROUP BY bs.seat_id HAVING n > 1`
+     WHERE ${HOLDS_SEATS} GROUP BY bs.seat_id HAVING n > 1`
   );
   return rows;
 }
@@ -75,7 +76,7 @@ test("price is multiplied exactly, and the seat map updates", async () => {
   assert.deepEqual(res.body.data.seat_numbers, [2, 4]);
   const map = (await get(`/events/${body.data.id}/seats`)).body.data;
   assert.equal(map.available_seats, 3);
-  assert.deepEqual(map.seats.filter((s) => s.status === "booked").map((s) => s.seat_number), [2, 4]);
+  assert.deepEqual(map.seats.filter((s) => s.status === "held").map((s) => s.seat_number), [2, 4]);
 });
 
 test("cancelling frees the seats; only the owner can cancel, and only once", async () => {
