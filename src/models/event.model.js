@@ -14,7 +14,8 @@ const TAKEN_SEATS = `
 
 // Every event row plus a live count of free seats, worked out from the bookings, never stored.
 const EVENT_WITH_AVAILABILITY = `
-  SELECT e.*, e.total_seats - COUNT(taken.seat_id) AS available_seats
+  -- DISTINCT: a seat counts once, so this can never go below zero (an unsigned underflow would be a 500).
+  SELECT e.*, e.total_seats - COUNT(DISTINCT taken.seat_id) AS available_seats
   FROM events e
   LEFT JOIN (${TAKEN_SEATS}) taken ON taken.event_id = e.id`;
 

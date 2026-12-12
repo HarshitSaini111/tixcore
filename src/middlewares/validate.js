@@ -119,5 +119,19 @@ export const date = rule((v) => {
   return real ? { value: v } : { error: "must be a real date like 2027-01-20" };
 });
 
+// A list where every item passes `item`, e.g. arrayOf({ item: integer({ min: 1, max: 9 }), max: 10, unique: true }).
+export const arrayOf = rule((v, { item, min = 1, max, unique = false }) => {
+  if (!Array.isArray(v)) return { error: "must be a list" };
+  if (v.length < min || v.length > max) return { error: `must have ${min} to ${max} items` };
+  const value = [];
+  for (const [i, raw] of v.entries()) {
+    const result = item(raw);
+    if (result.error) return { error: `item ${i + 1} ${result.error}` };
+    value.push(result.value);
+  }
+  if (unique && new Set(value).size !== value.length) return { error: "must not contain duplicates" };
+  return { value };
+});
+
 // For fields a client must not send on this route (e.g. total_seats on PATCH).
 export const forbidden = (message) => (value) => (value === undefined ? {} : { error: message });

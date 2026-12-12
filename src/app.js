@@ -2,6 +2,7 @@ import express from "express";
 import eventRoutes from "./routes/event.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import authRoutes from "./routes/auth.routes.js";
+import bookingRoutes from "./routes/booking.routes.js";
 import { errorHandler, notFound } from "./middlewares/error.js";
 import { pool } from "./config/db.js";
 import { UPLOAD_DIR } from "./middlewares/upload.js";
@@ -33,6 +34,7 @@ app.use(
 app.use("/api/events", eventRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/me", userRoutes);
+app.use("/api/bookings", bookingRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

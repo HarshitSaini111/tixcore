@@ -4,6 +4,8 @@ import { requireAuth, requireRole } from "../middlewares/auth.js";
 import { validateBody, validateQuery } from "../middlewares/validate.js";
 import { createEvent, updateEvent, listEvents } from "../schemas/event.schema.js";
 import { posterUpload } from "../middlewares/upload.js";
+import * as bookings from "../controllers/booking.controller.js";
+import { createBooking } from "../schemas/booking.schema.js";
 
 // Routes = which URL + HTTP method runs which controller function.
 const router = Router();
@@ -19,5 +21,8 @@ router.post("/", organizer, validateBody(createEvent), events.create); //      P
 router.patch("/:id", organizer, validateBody(updateEvent), events.update); //  PATCH /api/events/1
 router.delete("/:id", organizer, events.remove); // DELETE /api/events/1
 router.put("/:id/poster", organizer, posterUpload, events.uploadPoster); // PUT /api/events/1/poster (multipart)
+
+// Any logged-in user can book seats.
+router.post("/:id/bookings", requireAuth, validateBody(createBooking), bookings.create); // POST /api/events/1/bookings
 
 export default router;

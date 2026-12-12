@@ -31,6 +31,8 @@ npm test                 # resets the separate tixcore_test database, then runs 
 | 🔓 | POST | `/api/auth/login` | Returns a token, valid for 1 hour |
 | 🔑 | GET | `/api/me` | The logged-in user |
 | 🔑 | GET | `/api/me/bookings` | The logged-in user's bookings, with event details and seat numbers |
+| 🔑 | POST | `/api/events/:id/bookings` | Book seats: `{ "seat_numbers": [12, 13] }` (1–10 seats); `409 SEAT_TAKEN` if any is gone |
+| 🔑 | POST | `/api/bookings/:id/cancel` | Cancel your booking; its seats become free again |
 | 🔓 | GET | `/api/events` | Search, filter, sort and page through events, with live `available_seats` |
 | 🔓 | GET | `/api/events/:id` | One event |
 | 🔓 | GET | `/api/events/:id/seats` | Seat map: every seat, `available` or `booked` |
@@ -110,7 +112,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 4:** Validation layer and consistent error responses
 - [x] **Level 5:** Search, filters, pagination, database indexes
 - [x] **Level 6:** Poster image upload
-- [ ] **Level 7:** Seat booking with transactions and row locking (no double-booking)
+- [x] **Level 7:** Seat booking with transactions and row locking (no double-booking)
 - [ ] **Level 8:** Idempotent payments (a retry never books twice)
 - [ ] **Level 9:** 10-minute seat holds that expire in the background
 - [ ] **Level 10:** Booking confirmation emails sent asynchronously
@@ -124,6 +126,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - **`DECIMAL(10,2)` for price, never `FLOAT`:** floats can't store 0.1 exactly, and money must be exact.
 - **SQL only in models, with `?` placeholders:** mysql2 escapes every value, which blocks SQL injection.
 - **`PATCH` updates only whitelisted columns:** a client can't overwrite `id` or `created_at`.
+- **No double booking, proven under load:** booking runs in a transaction that locks the requested seat rows with `SELECT … FOR UPDATE` (in seat order, so no deadlocks) and uses `READ COMMITTED`, so a request that waited for the lock sees the booking that just won. A test fires 30 requests for the same seat at once: exactly 1 succeeds. With the lock removed, 4–5 of them got the seat; with the default `REPEATABLE READ`, the same bug comes back.
 - **Passwords are bcrypt hashes (cost 10):** the password itself is never stored, logged or returned; passwords over 72 bytes are refused because bcrypt would silently cut them.
 - **JWT holds only the user id, expires in 1 hour, and the algorithm is pinned to HS256:** forged, `alg: none` and expired tokens are rejected. The user is reloaded on every request, so a deleted account stops working at once.
 - **Login never reveals which emails exist:** same `401` message for both mistakes, and a dummy bcrypt check keeps the timing the same.
