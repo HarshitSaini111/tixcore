@@ -1,5 +1,6 @@
 import express from "express";
 import eventRoutes from "./routes/event.routes.js";
+import userRoutes from "./routes/user.routes.js";
 import { errorHandler, notFound } from "./middlewares/error.js";
 import { pool } from "./config/db.js";
 
@@ -16,6 +17,7 @@ app.get("/health", async (req, res) => {
 });
 
 app.use("/api/events", eventRoutes);
+app.use("/api/users", userRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
