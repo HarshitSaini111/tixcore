@@ -1,4 +1,4 @@
--- Level 3: users log in (bcrypt password hashes) and every event belongs to an organizer.
+-- Level 5: indexes for searching and filtering events.
 -- Changing this file only affects a fresh database: run `npm run db:reset` after editing it.
 
 -- users comes first: events and bookings point at it.
@@ -25,6 +25,12 @@ CREATE TABLE IF NOT EXISTS events (
   price        DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  -- Indexes for GET /api/events. Without them MySQL reads every row to filter and sort.
+  -- (city, starts_at) serves "?city=Delhi" sorted by date; city must come first because it's the = filter.
+  INDEX idx_events_city_starts_at (city, starts_at),
+  -- starts_at alone serves the default sort and "?from=…&to=…" date ranges.
+  INDEX idx_events_starts_at (starts_at),
+  -- No index helps "?q=": LIKE '%night%' starts with a wildcard, so MySQL can't jump into a sorted index.
   CONSTRAINT fk_events_organizer FOREIGN KEY (organizer_id) REFERENCES users(id)
 );
 

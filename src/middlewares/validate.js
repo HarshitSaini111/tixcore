@@ -2,24 +2,40 @@ import { AppError } from "./error.js";
 
 // A tiny validation layer, no library needed.
 // A schema is { field: rule }. A rule takes the raw value and returns { value } (cleaned) or { error }.
-// validateBody(schema) checks req.body, collects every problem at once, and replaces req.body
-// with only the fields the schema knows: anything extra (id, organizer_id, role tricks…) is dropped.
+// Every problem is collected at once, and only the fields the schema knows are kept:
+// anything extra (id, organizer_id, role tricks…) is dropped.
 
+function check(schema, input) {
+  const clean = {};
+  const errors = [];
+  for (const [field, rule] of Object.entries(schema)) {
+    const result = rule(input[field]);
+    if (result.error) errors.push({ field, message: result.error });
+    else if (result.value !== undefined) clean[field] = result.value;
+  }
+  if (errors.length) throw new AppError(400, "Validation failed", errors, "VALIDATION_FAILED");
+  return clean;
+}
+
+// Checks req.body and replaces it with the cleaned copy.
 export function validateBody(schema) {
   return (req, res, next) => {
     const body = req.body;
     if (body === null || typeof body !== "object" || Array.isArray(body)) {
       throw new AppError(400, "Request body must be a JSON object", undefined, "INVALID_BODY");
     }
-    const clean = {};
-    const errors = [];
-    for (const [field, rule] of Object.entries(schema)) {
-      const result = rule(body[field]);
-      if (result.error) errors.push({ field, message: result.error });
-      else if (result.value !== undefined) clean[field] = result.value;
-    }
-    if (errors.length) throw new AppError(400, "Validation failed", errors, "VALIDATION_FAILED");
-    req.body = clean;
+    req.body = check(schema, body);
+    next();
+  };
+}
+
+// Checks the URL query (?city=Delhi&page=2) and puts the cleaned copy on req.validQuery.
+// (Express 5 makes req.query read-only, so it can't be replaced.)
+export function validateQuery(schema) {
+  return (req, res, next) => {
+    // "?city=" usually means "no filter", so empty values count as not sent.
+    const input = Object.fromEntries(Object.entries(req.query).filter(([, v]) => v !== ""));
+    req.validQuery = check(schema, input);
     next();
   };
 }
@@ -57,13 +73,18 @@ export const string = rule((v, { min = 1, max, lowercase = false, pattern, patte
   return { value };
 });
 
-export const integer = rule((v, { min, max }) => {
+// Query strings are always text, so { coerce: true } accepts "20" as 20 (but not "20abc" or "2e1").
+const coerceNumber = (v, coerce) => (coerce && typeof v === "string" && /^\d+(\.\d+)?$/.test(v) ? Number(v) : v);
+
+export const integer = rule((raw, { min, max, coerce }) => {
+  const v = coerceNumber(raw, coerce);
   if (!Number.isInteger(v) || v < min || v > max) return { error: `must be a whole number between ${min} and ${max}` };
   return { value: v };
 });
 
 // Money: a JSON number, 0..max, at most 2 decimals (9.999 would be silently rounded by MySQL).
-export const money = rule((v, { max }) => {
+export const money = rule((raw, { max, coerce }) => {
+  const v = coerceNumber(raw, coerce);
   const twoDecimals = typeof v === "number" && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
   if (!(typeof v === "number" && v >= 0 && v <= max && twoDecimals)) {
     return { error: `must be a number between 0 and ${max} with at most 2 decimals` };
@@ -88,6 +109,14 @@ export const dateTime = rule((v, { future = false }) => {
   if (!real) return { error: "must be a real date like 2027-01-20 19:00:00" };
   if (future && date <= new Date()) return { error: "must be in the future" };
   return { value: v };
+});
+
+// A calendar date "2027-01-20" (checked to really exist).
+export const date = rule((v) => {
+  const m = typeof v === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  const d = m && new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const real = d && d.getFullYear() === Number(m[1]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]);
+  return real ? { value: v } : { error: "must be a real date like 2027-01-20" };
 });
 
 // For fields a client must not send on this route (e.g. total_seats on PATCH).

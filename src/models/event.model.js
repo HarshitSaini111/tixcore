@@ -18,9 +18,55 @@ const EVENT_WITH_AVAILABILITY = `
   FROM events e
   LEFT JOIN (${TAKEN_SEATS}) taken ON taken.event_id = e.id`;
 
-export async function findAll() {
-  const [rows] = await pool.query(`${EVENT_WITH_AVAILABILITY} GROUP BY e.id ORDER BY e.starts_at ASC`);
-  return rows;
+// Column names can't be sent as ? placeholders, so the sort comes from this fixed map, never from user text.
+// e.id is the tie-breaker: without it, events with the same date could swap places between pages.
+const ORDER_BY = {
+  starts_at: "e.starts_at ASC, e.id ASC",
+  "-starts_at": "e.starts_at DESC, e.id DESC",
+  price: "e.price ASC, e.id ASC",
+  "-price": "e.price DESC, e.id DESC",
+};
+
+// In LIKE, % and _ are wildcards. Escape them so searching "100%" finds "100%", not everything.
+const escapeLike = (text) => text.replace(/[\\%_]/g, "\\$&");
+
+// Search + filters + sort + one page of results, plus the total count for the page numbers.
+export async function search({ q, city, from, to, min_price, max_price, sort, page, limit }) {
+  const where = [];
+  const params = [];
+  if (q !== undefined) {
+    where.push("(e.title LIKE ? OR e.venue LIKE ?)");
+    const like = `%${escapeLike(q)}%`;
+    params.push(like, like);
+  }
+  if (city !== undefined) {
+    where.push("e.city = ?"); // the column's collation makes this case-insensitive: "delhi" = "Delhi"
+    params.push(city);
+  }
+  if (from !== undefined) {
+    where.push("e.starts_at >= ?");
+    params.push(from);
+  }
+  if (to !== undefined) {
+    where.push("e.starts_at < ? + INTERVAL 1 DAY"); // the whole "to" day is included
+    params.push(to);
+  }
+  if (min_price !== undefined) {
+    where.push("e.price >= ?");
+    params.push(min_price);
+  }
+  if (max_price !== undefined) {
+    where.push("e.price <= ?");
+    params.push(max_price);
+  }
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM events e ${whereSql}`, params);
+  const [rows] = await pool.query(
+    `${EVENT_WITH_AVAILABILITY} ${whereSql} GROUP BY e.id ORDER BY ${ORDER_BY[sort]} LIMIT ? OFFSET ?`,
+    [...params, limit, (page - 1) * limit]
+  );
+  return { rows, total };
 }
 
 export async function findById(id) {

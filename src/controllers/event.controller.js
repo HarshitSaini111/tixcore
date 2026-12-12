@@ -6,7 +6,12 @@ import { parseId } from "../middlewares/validate.js";
 // The body is already checked and cleaned by validateBody (see src/schemas/event.schema.js).
 
 export async function list(req, res) {
-  res.json({ data: await Event.findAll() });
+  const filters = req.validQuery; // checked and defaulted by validateQuery(listEvents)
+  const { rows, total } = await Event.search(filters);
+  res.json({
+    data: rows,
+    meta: { page: filters.page, limit: filters.limit, total, total_pages: Math.ceil(total / filters.limit) },
+  });
 }
 
 export async function getOne(req, res) {

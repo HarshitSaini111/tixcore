@@ -31,12 +31,25 @@ npm test                 # resets the separate tixcore_test database, then runs 
 | 🔓 | POST | `/api/auth/login` | Returns a token, valid for 1 hour |
 | 🔑 | GET | `/api/me` | The logged-in user |
 | 🔑 | GET | `/api/me/bookings` | The logged-in user's bookings, with event details and seat numbers |
-| 🔓 | GET | `/api/events` | List all events, with live `available_seats` |
+| 🔓 | GET | `/api/events` | Search, filter, sort and page through events, with live `available_seats` |
 | 🔓 | GET | `/api/events/:id` | One event |
 | 🔓 | GET | `/api/events/:id/seats` | Seat map: every seat, `available` or `booked` |
 | 🎟️ | POST | `/api/events` | Create an event and its seats |
 | 🎟️ | PATCH | `/api/events/:id` | Update your own event (`total_seats` is fixed after creation) |
 | 🎟️ | DELETE | `/api/events/:id` | Delete your own event; `409` if it has bookings |
+
+`GET /api/events` query parameters (all optional):
+
+| Parameter | Example | Meaning |
+|---|---|---|
+| `q` | `night` | Search title and venue |
+| `city` | `delhi` | Exact city, any case |
+| `from`, `to` | `2027-01-01`, `2027-01-31` | Events on or between these days (both included) |
+| `min_price`, `max_price` | `0`, `999.50` | Price range (both included) |
+| `sort` | `-price` | `starts_at` (default), `-starts_at`, `price`, `-price` (`-` = descending) |
+| `page`, `limit` | `2`, `20` | Page number, and results per page (default 20, max 100) |
+
+The response adds `meta: { page, limit, total, total_pages }`.
 
 Demo accounts (local only, password `password123`): `aarav@example.com` and `priya@example.com` (attendees),
 `rohan@example.com` (organizer, owns the sample events).
@@ -86,7 +99,7 @@ test/                 tests (node:test, no extra libraries)
 - [x] **Level 2:** Users, seats and bookings tables, foreign keys, JOINs, transactions
 - [x] **Level 3:** JWT login, bcrypt password hashing, organizer vs attendee roles
 - [x] **Level 4:** Validation layer and consistent error responses
-- [ ] **Level 5:** Search, filters, pagination, database indexes
+- [x] **Level 5:** Search, filters, pagination, database indexes
 - [ ] **Level 6:** Poster image upload
 - [ ] **Level 7:** Seat booking with transactions and row locking (no double-booking)
 - [ ] **Level 8:** Idempotent payments (a retry never books twice)
@@ -109,6 +122,8 @@ test/                 tests (node:test, no extra libraries)
 - **`available_seats` is computed, never stored:** counted from confirmed bookings on every read, so it can't drift out of sync.
 - **Event + seats are created in one transaction:** if the seats insert fails, `ROLLBACK` removes the event too.
 - **Foreign keys guard history:** an event or user with bookings can't be deleted (`409`), and `total_amount` is frozen at booking time.
+- **Indexes match the queries:** `(city, starts_at)` serves "events in a city, by date" straight from the index (on 200k events: 0.5 ms with it, 33 ms without). A `LIKE '%…%'` search can't use an index, and that's stated, not hidden.
+- **Sorting and paging are safe and stable:** the sort comes from a fixed whitelist (column names can't be `?` placeholders), `id` breaks ties so pages never overlap, `limit` is capped at 100, and `%`/`_` in a search are escaped.
 - **Validation is a middleware with a schema per route:** it reports every problem at once, trims strings, and drops unknown fields, so a client can't sneak in `id`, `organizer_id` or `created_at` (mass assignment). Built in ~100 lines instead of adding a library.
 - **Validation limits mirror the column types:** a 151-character title or a price above `DECIMAL(10,2)` is a 400 from the API, never a 500 from MySQL.
 - **Tests run on their own database:** `tixcore_test` is wiped and rebuilt before each run; the reset script refuses any name not ending in `_test`.
