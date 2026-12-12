@@ -5,7 +5,7 @@ A ticket-booking backend (think BookMyShow) built to answer one hard question:
 
 Built level by level, each level adding one backend concept on top of the last.
 
-**Stack:** Node.js · Express 5 · MySQL 8.4 · Docker
+**Stack:** Node.js · Express 5 · MySQL 8.4 · Docker · JWT · bcrypt
 
 ## Run it
 
@@ -22,21 +22,32 @@ npm test                 # resets the separate tixcore_test database, then runs 
 
 ## API
 
-| Method | Endpoint | What it does |
-|---|---|---|
-| GET | `/health` | API and database are up |
-| GET | `/api/events` | List all events |
-| GET | `/api/events/:id` | One event, with live `available_seats` |
-| GET | `/api/events/:id/seats` | Seat map: every seat, `available` or `booked` |
-| POST | `/api/events` | Create an event |
-| PATCH | `/api/events/:id` | Update some fields (`total_seats` is fixed after creation) |
-| DELETE | `/api/events/:id` | Delete an event; `409` if it has bookings |
-| GET | `/api/users/:id/bookings` | A user's bookings with event details and seat numbers |
+🔓 public · 🔑 needs `Authorization: Bearer <token>` · 🎟️ organizer only
+
+| | Method | Endpoint | What it does |
+|---|---|---|---|
+| 🔓 | GET | `/health` | API and database are up |
+| 🔓 | POST | `/api/auth/signup` | Create an account (`attendee` by default, or `organizer`), returns a token |
+| 🔓 | POST | `/api/auth/login` | Returns a token, valid for 1 hour |
+| 🔑 | GET | `/api/me` | The logged-in user |
+| 🔑 | GET | `/api/me/bookings` | The logged-in user's bookings, with event details and seat numbers |
+| 🔓 | GET | `/api/events` | List all events, with live `available_seats` |
+| 🔓 | GET | `/api/events/:id` | One event |
+| 🔓 | GET | `/api/events/:id/seats` | Seat map: every seat, `available` or `booked` |
+| 🎟️ | POST | `/api/events` | Create an event and its seats |
+| 🎟️ | PATCH | `/api/events/:id` | Update your own event (`total_seats` is fixed after creation) |
+| 🎟️ | DELETE | `/api/events/:id` | Delete your own event; `409` if it has bookings |
+
+Demo accounts (local only, password `password123`): `aarav@example.com` and `priya@example.com` (attendees),
+`rohan@example.com` (organizer, owns the sample events).
 
 Example:
 
 ```bash
-curl -X POST localhost:4000/api/events -H 'Content-Type: application/json' \
+TOKEN=$(curl -s -X POST localhost:4000/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"rohan@example.com","password":"password123"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.token')
+
+curl -X POST localhost:4000/api/events -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"title":"Indie Night","venue":"Hard Rock Cafe","city":"Delhi","starts_at":"2027-03-01 19:00:00","total_seats":200,"price":799}'
 ```
 
@@ -52,7 +63,7 @@ src/
   routes/             URL + method → controller function
   controllers/        reads the request, validates, sends the response
   models/             the only place that writes SQL
-  middlewares/        error handling (and later: auth, rate limiting)
+  middlewares/        error handling, auth (JWT + roles)
 db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
 db/test-db.sql        creates the separate test database
 scripts/              reset-test-db.js: rebuilds tixcore_test before every test run
@@ -63,7 +74,7 @@ test/                 tests (node:test, no extra libraries)
 
 - [x] **Level 1:** Events CRUD, REST design, MVC structure, central error handling
 - [x] **Level 2:** Users, seats and bookings tables, foreign keys, JOINs, transactions
-- [ ] **Level 3:** JWT login, bcrypt password hashing, organizer vs attendee roles
+- [x] **Level 3:** JWT login, bcrypt password hashing, organizer vs attendee roles
 - [ ] **Level 4:** Validation layer and consistent error responses
 - [ ] **Level 5:** Search, filters, pagination, database indexes
 - [ ] **Level 6:** Poster image upload
@@ -81,6 +92,10 @@ test/                 tests (node:test, no extra libraries)
 - **`DECIMAL(10,2)` for price, never `FLOAT`:** floats can't store 0.1 exactly, and money must be exact.
 - **SQL only in models, with `?` placeholders:** mysql2 escapes every value, which blocks SQL injection.
 - **`PATCH` updates only whitelisted columns:** a client can't overwrite `id` or `created_at`.
+- **Passwords are bcrypt hashes (cost 10):** the password itself is never stored, logged or returned; passwords over 72 bytes are refused because bcrypt would silently cut them.
+- **JWT holds only the user id, expires in 1 hour, and the algorithm is pinned to HS256:** forged, `alg: none` and expired tokens are rejected. The user is reloaded on every request, so a deleted account stops working at once.
+- **Login never reveals which emails exist:** same `401` message for both mistakes, and a dummy bcrypt check keeps the timing the same.
+- **The owner comes from the token, never the request body:** `/api/me/*` replaced `/api/users/:id/*`, which let anyone read anyone's bookings (IDOR).
 - **`available_seats` is computed, never stored:** counted from confirmed bookings on every read, so it can't drift out of sync.
 - **Event + seats are created in one transaction:** if the seats insert fails, `ROLLBACK` removes the event too.
 - **Foreign keys guard history:** an event or user with bookings can't be deleted (`409`), and `total_amount` is frozen at booking time.
