@@ -6,6 +6,7 @@ import { createEvent, updateEvent, listEvents } from "../schemas/event.schema.js
 import { posterUpload } from "../middlewares/upload.js";
 import * as bookings from "../controllers/booking.controller.js";
 import { createBooking } from "../schemas/booking.schema.js";
+import { bookingLimiter } from "../middlewares/rate-limit.js";
 
 // Routes = which URL + HTTP method runs which controller function.
 const router = Router();
@@ -23,6 +24,6 @@ router.delete("/:id", organizer, events.remove); // DELETE /api/events/1
 router.put("/:id/poster", organizer, posterUpload, events.uploadPoster); // PUT /api/events/1/poster (multipart)
 
 // Any logged-in user can book seats.
-router.post("/:id/bookings", requireAuth, validateBody(createBooking), bookings.create); // POST /api/events/1/bookings
+router.post("/:id/bookings", requireAuth, bookingLimiter, validateBody(createBooking), bookings.create); // POST /api/events/1/bookings
 
 export default router;

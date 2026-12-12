@@ -114,7 +114,7 @@ src/
   routes/             URL + method → controller function
   controllers/        reads the request, validates, sends the response
   models/             the only place that writes SQL
-  middlewares/        error handling, auth (JWT + roles), validation, uploads
+  middlewares/        error handling, auth (JWT + roles), validation, uploads, rate limits
   jobs/               background jobs (expire unpaid holds every 30 s, send queued emails every 5 s)
   schemas/            what each request body must look like (rules per field)
 db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
@@ -136,7 +136,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 8:** Idempotent payments (a retry never books twice)
 - [x] **Level 9:** 10-minute seat holds that expire in the background
 - [x] **Level 10:** Booking confirmation emails sent asynchronously
-- [ ] **Level 11:** Rate limiting and security headers
+- [x] **Level 11:** Rate limiting and security headers
 - [ ] **Level 12:** Caching popular events
 - [ ] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
 - [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs
@@ -144,6 +144,15 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 ## Engineering decisions
 
 - **`DECIMAL(10,2)` for price, never `FLOAT`:** floats can't store 0.1 exactly, and money must be exact.
+- **Rate limits answer with 429 `RATE_LIMITED`** plus `RateLimit` and `Retry-After` headers:
+  | What | Limit | Counted per |
+  |---|---|---|
+  | Any `/api` request | 300 / minute | IP |
+  | Sign-up + login | 50 / 15 min | IP |
+  | **Failed** logins | 5 / 15 min | IP + email (stops password guessing on one account) |
+  | New bookings | 20 / minute | user (only bookings actually created count, so a bot can't hold a whole show) |
+  Counters are in memory: fine for one server, a shared store (Redis) is needed for several.
+- **Security headers via helmet:** `nosniff`, a strict Content-Security-Policy, `X-Frame-Options` (no clickjacking), HSTS and more on every response; the cross-origin resource policy is relaxed so a frontend on another domain can show posters.
 - **SQL only in models, with `?` placeholders:** mysql2 escapes every value, which blocks SQL injection.
 - **`PATCH` updates only whitelisted columns:** a client can't overwrite `id` or `created_at`.
 - **No double booking, proven under load:** booking runs in a transaction that locks the requested seat rows with `SELECT … FOR UPDATE` (in seat order, so no deadlocks) and uses `READ COMMITTED`, so a request that waited for the lock sees the booking that just won. A test fires 30 requests for the same seat at once: exactly 1 succeeds. With the lock removed, 4–5 of them got the seat; with the default `REPEATABLE READ`, the same bug comes back.
