@@ -3,6 +3,7 @@ import * as events from "../controllers/event.controller.js";
 import { requireAuth, requireRole } from "../middlewares/auth.js";
 import { validateBody, validateQuery } from "../middlewares/validate.js";
 import { createEvent, updateEvent, listEvents } from "../schemas/event.schema.js";
+import { posterUpload } from "../middlewares/upload.js";
 
 // Routes = which URL + HTTP method runs which controller function.
 const router = Router();
@@ -17,5 +18,6 @@ const organizer = [requireAuth, requireRole("organizer")];
 router.post("/", organizer, validateBody(createEvent), events.create); //      POST  /api/events
 router.patch("/:id", organizer, validateBody(updateEvent), events.update); //  PATCH /api/events/1
 router.delete("/:id", organizer, events.remove); // DELETE /api/events/1
+router.put("/:id/poster", organizer, posterUpload, events.uploadPoster); // PUT /api/events/1/poster (multipart)
 
 export default router;

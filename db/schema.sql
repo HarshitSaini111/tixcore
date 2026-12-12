@@ -1,4 +1,4 @@
--- Level 5: indexes for searching and filtering events.
+-- Level 6: events can have an uploaded poster image.
 -- Changing this file only affects a fresh database: run `npm run db:reset` after editing it.
 
 -- users comes first: events and bookings point at it.
@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS events (
   total_seats  INT UNSIGNED  NOT NULL,
   -- DECIMAL, never FLOAT, for money: 0.1 + 0.2 must equal 0.3
   price        DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  -- Public path of the uploaded poster, e.g. /uploads/posters/<random>.jpg. NULL until one is uploaded.
+  poster_url   VARCHAR(255)  NULL,
   created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   -- Indexes for GET /api/events. Without them MySQL reads every row to filter and sort.

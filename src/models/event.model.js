@@ -131,3 +131,7 @@ export async function remove(id) {
   const [result] = await pool.query("DELETE FROM events WHERE id = ?", [id]);
   return result.affectedRows > 0;
 }
+
+export async function setPoster(id, url) {
+  await pool.query("UPDATE events SET poster_url = ? WHERE id = ?", [url, id]);
+}

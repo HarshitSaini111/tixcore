@@ -4,6 +4,7 @@ import userRoutes from "./routes/user.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import { errorHandler, notFound } from "./middlewares/error.js";
 import { pool } from "./config/db.js";
+import { UPLOAD_DIR } from "./middlewares/upload.js";
 
 // app.js builds the app; server.js starts it. Tests import the app without opening a port.
 export const app = express();
@@ -15,6 +16,19 @@ app.get("/health", async (req, res) => {
   await pool.query("SELECT 1"); // proves the database is reachable too
   res.json({ status: "ok" });
 });
+
+// Uploaded posters. Files have random names and never change, so browsers may cache them for a year.
+// nosniff stops a browser from guessing a different type (e.g. running a file as HTML).
+app.use(
+  "/uploads",
+  express.static(UPLOAD_DIR, {
+    index: false,
+    dotfiles: "ignore",
+    immutable: true,
+    maxAge: "1y",
+    setHeaders: (res) => res.set("X-Content-Type-Options", "nosniff"),
+  })
+);
 
 app.use("/api/events", eventRoutes);
 app.use("/api/auth", authRoutes);

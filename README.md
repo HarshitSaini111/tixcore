@@ -5,7 +5,7 @@ A ticket-booking backend (think BookMyShow) built to answer one hard question:
 
 Built level by level, each level adding one backend concept on top of the last.
 
-**Stack:** Node.js · Express 5 · MySQL 8.4 · Docker · JWT · bcrypt
+**Stack:** Node.js · Express 5 · MySQL 8.4 · Docker · JWT · bcrypt · multer
 
 ## Run it
 
@@ -36,7 +36,15 @@ npm test                 # resets the separate tixcore_test database, then runs 
 | 🔓 | GET | `/api/events/:id/seats` | Seat map: every seat, `available` or `booked` |
 | 🎟️ | POST | `/api/events` | Create an event and its seats |
 | 🎟️ | PATCH | `/api/events/:id` | Update your own event (`total_seats` is fixed after creation) |
-| 🎟️ | DELETE | `/api/events/:id` | Delete your own event; `409` if it has bookings |
+| 🎟️ | DELETE | `/api/events/:id` | Delete your own event (and its poster); `409` if it has bookings |
+| 🎟️ | PUT | `/api/events/:id/poster` | Upload or replace your event's poster: `multipart/form-data`, field `poster`, JPEG/PNG/WebP, max 2 MB |
+| 🔓 | GET | `/uploads/posters/<file>` | The poster image itself (the path is in the event's `poster_url`) |
+
+Upload a poster:
+
+```bash
+curl -X PUT localhost:4000/api/events/1/poster -H "Authorization: Bearer $TOKEN" -F "poster=@poster.jpg"
+```
 
 `GET /api/events` query parameters (all optional):
 
@@ -85,12 +93,13 @@ src/
   routes/             URL + method → controller function
   controllers/        reads the request, validates, sends the response
   models/             the only place that writes SQL
-  middlewares/        error handling, auth (JWT + roles), validation
+  middlewares/        error handling, auth (JWT + roles), validation, uploads
   schemas/            what each request body must look like (rules per field)
 db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
 db/test-db.sql        creates the separate test database
 scripts/              reset-test-db.js: rebuilds tixcore_test before every test run
 test/                 tests (node:test, no extra libraries)
+uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 ```
 
 ## Roadmap
@@ -100,7 +109,7 @@ test/                 tests (node:test, no extra libraries)
 - [x] **Level 3:** JWT login, bcrypt password hashing, organizer vs attendee roles
 - [x] **Level 4:** Validation layer and consistent error responses
 - [x] **Level 5:** Search, filters, pagination, database indexes
-- [ ] **Level 6:** Poster image upload
+- [x] **Level 6:** Poster image upload
 - [ ] **Level 7:** Seat booking with transactions and row locking (no double-booking)
 - [ ] **Level 8:** Idempotent payments (a retry never books twice)
 - [ ] **Level 9:** 10-minute seat holds that expire in the background
@@ -124,6 +133,7 @@ test/                 tests (node:test, no extra libraries)
 - **Foreign keys guard history:** an event or user with bookings can't be deleted (`409`), and `total_amount` is frozen at booking time.
 - **Indexes match the queries:** `(city, starts_at)` serves "events in a city, by date" straight from the index (on 200k events: 0.5 ms with it, 33 ms without). A `LIKE '%…%'` search can't use an index, and that's stated, not hidden.
 - **Sorting and paging are safe and stable:** the sort comes from a fixed whitelist (column names can't be `?` placeholders), `id` breaks ties so pages never overlap, `limit` is capped at 100, and `%`/`_` in a search are escaped.
+- **Uploads trust the file's bytes, not the client:** the type is read from the file's first bytes (JPEG/PNG/WebP only, no SVG since it can run JavaScript), size is capped at 2 MB, and files get random names so nobody can choose a path or overwrite another file. Posters are served with `nosniff`, and old files are deleted when replaced or when the event is deleted.
 - **Validation is a middleware with a schema per route:** it reports every problem at once, trims strings, and drops unknown fields, so a client can't sneak in `id`, `organizer_id` or `created_at` (mass assignment). Built in ~100 lines instead of adding a library.
 - **Validation limits mirror the column types:** a 151-character title or a price above `DECIMAL(10,2)` is a 400 from the API, never a 500 from MySQL.
 - **Tests run on their own database:** `tixcore_test` is wiped and rebuilt before each run; the reset script refuses any name not ending in `_test`.

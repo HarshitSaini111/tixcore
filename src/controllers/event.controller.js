@@ -1,6 +1,7 @@
 import * as Event from "../models/event.model.js";
 import { AppError } from "../middlewares/error.js";
 import { parseId } from "../middlewares/validate.js";
+import { detectImage, savePoster, deletePoster } from "../middlewares/upload.js";
 
 // Controller = reads the request, calls the model, sends the response.
 // The body is already checked and cleaned by validateBody (see src/schemas/event.schema.js).
@@ -52,7 +53,7 @@ export async function update(req, res) {
 }
 
 export async function remove(req, res) {
-  const { id } = await findOwnEvent(req);
+  const { id, poster_url } = await findOwnEvent(req);
   let deleted;
   try {
     deleted = await Event.remove(id);
@@ -62,5 +63,28 @@ export async function remove(req, res) {
     throw err;
   }
   if (!deleted) throw new AppError(404, "Event not found");
+  await deletePoster(poster_url); // the row is gone, so the file is too
   res.status(204).end();
+}
+
+// PUT /api/events/:id/poster with multipart field "poster". Uploading again replaces the old one.
+export async function uploadPoster(req, res) {
+  const event = await findOwnEvent(req);
+  if (!req.file) {
+    throw new AppError(400, 'Send the image as multipart/form-data in a field named "poster"', undefined, "INVALID_UPLOAD");
+  }
+  const image = detectImage(req.file.buffer);
+  if (!image) throw new AppError(400, "Poster must be a JPEG, PNG or WebP image", undefined, "INVALID_UPLOAD");
+
+  // New file first, then the database, then remove the old file. If the DB update fails,
+  // the new file is removed, so a failure never leaves a broken link or an orphan file.
+  const url = await savePoster(req.file.buffer, image.ext);
+  try {
+    await Event.setPoster(event.id, url);
+  } catch (err) {
+    await deletePoster(url);
+    throw err;
+  }
+  await deletePoster(event.poster_url);
+  res.json({ data: await Event.findById(event.id) });
 }
