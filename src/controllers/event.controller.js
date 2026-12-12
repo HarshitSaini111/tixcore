@@ -81,6 +81,16 @@ export async function getOne(req, res) {
   res.json({ data: event });
 }
 
+export async function seats(req, res) {
+  const id = parseId(req.params.id);
+  const event = await Event.findById(id);
+  if (!event) throw new AppError(404, "Event not found");
+  const seats = await Event.findSeats(id);
+  res.json({
+    data: { event_id: id, total_seats: event.total_seats, available_seats: event.available_seats, seats },
+  });
+}
+
 export async function create(req, res) {
   const body = req.body ?? {};
   validate(body, { partial: false });
