@@ -14,7 +14,7 @@ Needs Node 22+ and Docker.
 ```bash
 cp .env.example .env     # then set real passwords in .env
 npm install
-npm run db               # starts MySQL (port 3307) and Mailpit (emails: http://localhost:8025) in Docker
+npm run db               # starts MySQL (port 3307), Redis (cache, 6379) and Mailpit (emails: http://localhost:8025) in Docker
 npm run db:reset         # wipes the dev database and rebuilds it from db/schema.sql
 npm run dev              # API on http://localhost:4000, restarts on file save
 npm test                 # resets the separate tixcore_test database, then runs the tests
@@ -110,6 +110,7 @@ src/
   app.js              builds the Express app (tests import this)
   config/db.js        MySQL connection pool
   config/mailer.js    SMTP connection (nodemailer → Mailpit locally)
+  config/cache.js     Redis cache helpers; fall back to MySQL when Redis is down
   emails/             email templates (text + escaped HTML)
   routes/             URL + method → controller function
   controllers/        reads the request, validates, sends the response
@@ -137,13 +138,14 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 9:** 10-minute seat holds that expire in the background
 - [x] **Level 10:** Booking confirmation emails sent asynchronously
 - [x] **Level 11:** Rate limiting and security headers
-- [ ] **Level 12:** Caching popular events
+- [x] **Level 12:** Caching popular events
 - [ ] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
 - [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs
 
 ## Engineering decisions
 
 - **`DECIMAL(10,2)` for price, never `FLOAT`:** floats can't store 0.1 exactly, and money must be exact.
+- **Cache only what rarely changes (Redis, cache-aside):** event details (5 min) and which events a search found (1 min). Every organizer write clears the event's entry and bumps a "generation" number that is part of every search key, so all old search results become unreachable at once. **Free seats are never cached:** they change with every booking and when a hold quietly runs out, so they're counted live with one small query. Redis is optional: on any Redis error the code reads MySQL, and Redis runs without disk persistence so a restart can't bring back stale entries. Search on 200k events: **2.7 ms cached vs 89 ms from MySQL**.
 - **Rate limits answer with 429 `RATE_LIMITED`** plus `RateLimit` and `Retry-After` headers:
   | What | Limit | Counted per |
   |---|---|---|

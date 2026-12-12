@@ -26,7 +26,8 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "mysql2": "^3.26.6",
-    "nodemailer": "^10.6.6"
+    "nodemailer": "^10.6.6",
+    "redis": "^6.4.0"
   },
   "engines": {
     "node": ">=22"

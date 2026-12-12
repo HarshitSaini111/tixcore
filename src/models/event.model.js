@@ -1,5 +1,6 @@
 import { pool } from "../config/db.js";
 import { HOLDS_SEATS } from "./booking.model.js";
+import { remember, forget, generation, bump, hashKey } from "../config/cache.js";
 
 // Model = the only place that talks SQL. Controllers never write queries.
 // Always use ? placeholders: mysql2 escapes the values, which blocks SQL injection.
@@ -14,12 +15,34 @@ const TAKEN_SEATS = `
   JOIN bookings b ON b.id = bs.booking_id
   WHERE ${HOLDS_SEATS}`;
 
-// Every event row plus a live count of free seats, worked out from the bookings, never stored.
-const EVENT_WITH_AVAILABILITY = `
-  -- DISTINCT: a seat counts once, so this can never go below zero (an unsigned underflow would be a 500).
-  SELECT e.*, e.total_seats - COUNT(DISTINCT taken.seat_id) AS available_seats
-  FROM events e
-  LEFT JOIN (${TAKEN_SEATS}) taken ON taken.event_id = e.id`;
+// ---------- Caching (Level 12) ----------
+// Cached: the event's own details and which events a search found. They change only when an
+// organizer edits something, and every such write below clears them.
+// NOT cached: free seats. They change with every booking and also when a hold simply runs out,
+// which no code path could clear in time, so they're always counted live (a small indexed query).
+const EVENT_TTL = 300; // seconds
+const SEARCH_TTL = 60;
+const eventKey = (id) => `event:${id}`;
+const SEARCHES = "events:generation";
+
+// Event changed: drop its details and every cached search result (any of them could include it).
+async function changed(id) {
+  if (id) await forget(eventKey(id));
+  await bump(SEARCHES);
+}
+
+// Adds live available_seats to event rows, with one query for all of them.
+async function withAvailability(events) {
+  if (!events.length) return events;
+  const [rows] = await pool.query(
+    // DISTINCT: a seat counts once, so this can never go below zero.
+    `SELECT taken.event_id, COUNT(DISTINCT taken.seat_id) AS taken
+     FROM (${TAKEN_SEATS}) taken WHERE taken.event_id IN (?) GROUP BY taken.event_id`,
+    [events.map((e) => e.id)]
+  );
+  const taken = new Map(rows.map((r) => [r.event_id, r.taken]));
+  return events.map((e) => ({ ...e, available_seats: e.total_seats - (taken.get(e.id) ?? 0) }));
+}
 
 // Column names can't be sent as ? placeholders, so the sort comes from this fixed map, never from user text.
 // e.id is the tie-breaker: without it, events with the same date could swap places between pages.
@@ -64,17 +87,28 @@ export async function search({ q, city, from, to, min_price, max_price, sort, pa
   }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM events e ${whereSql}`, params);
-  const [rows] = await pool.query(
-    `${EVENT_WITH_AVAILABILITY} ${whereSql} GROUP BY e.id ORDER BY ${ORDER_BY[sort]} LIMIT ? OFFSET ?`,
-    [...params, limit, (page - 1) * limit]
-  );
-  return { rows, total };
+  const load = async () => {
+    const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM events e ${whereSql}`, params);
+    const [rows] = await pool.query(`SELECT e.* FROM events e ${whereSql} ORDER BY ${ORDER_BY[sort]} LIMIT ? OFFSET ?`, [
+      ...params,
+      limit,
+      (page - 1) * limit,
+    ]);
+    return { rows, total };
+  };
+  // The generation number is part of the key, so after any event change old results are never read again.
+  const gen = await generation(SEARCHES);
+  const filters = { q, city, from, to, min_price, max_price, sort, page, limit };
+  const { rows, total } = gen === null ? await load() : await remember(`events:search:${gen}:${hashKey(filters)}`, SEARCH_TTL, load);
+  return { rows: await withAvailability(rows), total };
 }
 
 export async function findById(id) {
-  const [rows] = await pool.query(`${EVENT_WITH_AVAILABILITY} WHERE e.id = ? GROUP BY e.id`, [id]);
-  return rows[0] ?? null;
+  const event = await remember(eventKey(id), EVENT_TTL, async () => {
+    const [[row]] = await pool.query("SELECT * FROM events WHERE id = ?", [id]);
+    return row ?? null; // a missing event isn't cached, so it shows up as soon as it's created
+  });
+  return event && (await withAvailability([event]))[0];
 }
 
 // The seat map: every seat of the event, marked available, held (someone is paying) or booked.
@@ -106,6 +140,7 @@ export async function create(data, organizerId) {
     const seats = Array.from({ length: data.total_seats }, (_, i) => [result.insertId, i + 1]);
     await conn.query("INSERT INTO seats (event_id, seat_number) VALUES ?", [seats]); // one bulk insert
     await conn.commit();
+    await changed(); // searches must now include it
     return findById(result.insertId);
   } catch (err) {
     await conn.rollback();
@@ -127,14 +162,17 @@ export async function update(id, data) {
     ...fields.map((f) => data[f]),
     id,
   ]);
+  await changed(id);
   return result.affectedRows ? findById(id) : null;
 }
 
 export async function remove(id) {
   const [result] = await pool.query("DELETE FROM events WHERE id = ?", [id]);
+  await changed(id);
   return result.affectedRows > 0;
 }
 
 export async function setPoster(id, url) {
   await pool.query("UPDATE events SET poster_url = ? WHERE id = ?", [url, id]);
+  await changed(id);
 }

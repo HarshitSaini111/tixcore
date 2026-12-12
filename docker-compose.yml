@@ -28,5 +28,20 @@ services:
       - "1025:1025" # SMTP: the app sends here
       - "8025:8025" # web inbox + API
 
+  # Cache for event details and search results. No volume: a cache may be lost at any time,
+  # and the app rebuilds it from MySQL.
+  redis:
+    image: redis:7.4-alpine
+    container_name: tixcore-redis
+    # No saving to disk: after a restart the cache must start empty. Entries saved while Redis
+    # was down could miss an invalidation and come back stale.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
 volumes:
   mysql-data:

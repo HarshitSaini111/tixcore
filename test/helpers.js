@@ -2,6 +2,7 @@
 import { after } from "node:test";
 import { app } from "../src/app.js";
 import { pool } from "../src/config/db.js";
+import { redis } from "../src/config/cache.js";
 
 const server = app.listen(0);
 export const api = `http://localhost:${server.address().port}/api`;
@@ -9,6 +10,7 @@ export const api = `http://localhost:${server.address().port}/api`;
 after(async () => {
   server.close();
   await pool.end();
+  if (redis.isOpen) await redis.close(); else redis.destroy();
 });
 
 // send("POST", "/events", body, token, extraHeaders) → { status, headers, body }
