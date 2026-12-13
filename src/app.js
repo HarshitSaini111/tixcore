@@ -1,5 +1,7 @@
 import express from "express";
 import helmet from "helmet";
+import swaggerUi from "swagger-ui-express";
+import { openapi } from "./docs/openapi.js";
 import eventRoutes from "./routes/event.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import authRoutes from "./routes/auth.routes.js";
@@ -12,6 +14,10 @@ import { apiLimiter } from "./middlewares/rate-limit.js";
 // app.js builds the app; server.js starts it. Tests import the app without opening a port.
 export const app = express();
 app.disable("x-powered-by"); // don't advertise the framework to attackers
+// Behind a hosting platform's load balancer every request comes from the balancer's IP.
+// TRUST_PROXY=1 says "one proxy in front of us: take the client IP from X-Forwarded-For",
+// so rate limits count real users. Unset locally, so nobody can fake their IP with that header.
+app.set("trust proxy", Number(process.env.TRUST_PROXY) || false);
 
 // Security headers on every response: nosniff (no guessing file types), a strict
 // Content-Security-Policy, frame blocking (no clickjacking), HSTS (HTTPS only), and more.
@@ -35,6 +41,10 @@ app.use(
     maxAge: "1y", // nosniff comes from helmet above
   })
 );
+
+// Interactive API docs. The raw spec is at /docs.json (import it into Postman etc.).
+app.get("/docs.json", (req, res) => res.json(openapi));
+app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: "TixCore API docs" }));
 
 app.use("/api", apiLimiter);
 app.use("/api/events", eventRoutes);

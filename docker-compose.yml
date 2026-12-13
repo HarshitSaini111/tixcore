@@ -43,5 +43,30 @@ services:
       interval: 5s
       retries: 20
 
+  # The API itself, built from the Dockerfile. Only starts with `npm run docker:up`
+  # (the "app" profile), so `npm run db` keeps starting just the databases for `npm run dev`.
+  app:
+    profiles: ["app"]
+    build: .
+    container_name: tixcore-app
+    env_file: .env
+    environment:
+      # Inside Docker's network, services find each other by name.
+      DB_HOST: mysql
+      DB_PORT: 3306
+      REDIS_URL: redis://redis:6379
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      PORT: 4000
+    ports:
+      - "4001:4000" # 4001 on your laptop, so it doesn't clash with `npm run dev` on 4000
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      mailpit: { condition: service_started }
+
 volumes:
   mysql-data:
+  uploads:

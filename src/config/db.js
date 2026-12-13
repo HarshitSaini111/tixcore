@@ -12,7 +12,9 @@ export const pool = mysql.createPool({
   // total by default, so with several servers keep (servers × pool size) below that.
   connectionLimit: Number(process.env.DB_POOL_SIZE) || 20,
   dateStrings: true, // return DATETIME as "2027-01-10 11:00:00", not a JS Date in the server's timezone
-  // MySQL 8.4 password auth needs the server's key. Fetching it without TLS is only safe
-  // on your own machine, so allow it for localhost only; production must use `ssl`.
-  allowPublicKeyRetrieval: ["127.0.0.1", "localhost"].includes(process.env.DB_HOST),
+  // MySQL 8.4 password auth needs the server's key. Fetching it without TLS is only safe on your
+  // own machine or Docker's private network ("mysql" in docker-compose); anywhere else use DB_SSL.
+  allowPublicKeyRetrieval: ["127.0.0.1", "localhost", "mysql"].includes(process.env.DB_HOST),
+  // DB_SSL=true: encrypted connection whose certificate is checked (managed cloud databases).
+  ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined,
 });

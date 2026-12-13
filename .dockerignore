@@ -1,0 +1,11 @@
+# Keep the image small and free of secrets: never copy .env, git history or local uploads.
+node_modules
+.env
+.git
+.github
+uploads
+.test-uploads
+test
+scripts
+*.md
+.DS_Store

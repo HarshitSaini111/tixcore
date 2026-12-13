@@ -1,11 +1,13 @@
 # TixCore
 
+[![CI](https://github.com/HarshitSaini111/tixcore/actions/workflows/ci.yml/badge.svg)](https://github.com/HarshitSaini111/tixcore/actions/workflows/ci.yml)
+
 A ticket-booking backend (think BookMyShow) built to answer one hard question:
 **how do you sell the last seat to exactly one person when hundreds try at once?**
 
 Built level by level, each level adding one backend concept on top of the last.
 
-**Stack:** Node.js · Express 5 · MySQL 8.4 · Docker · JWT · bcrypt · multer
+**Stack:** Node.js · Express 5 · MySQL 8.4 · Redis · Docker · GitHub Actions · JWT · bcrypt · multer · nodemailer · helmet · Swagger
 
 ## Run it
 
@@ -19,7 +21,30 @@ npm run db:reset         # wipes the dev database and rebuilds it from db/schema
 npm run dev              # API on http://localhost:4000, restarts on file save
 npm test                 # resets the separate tixcore_test database, then runs the tests
 npm run loadtest         # load test on its own server + the test database (dev data untouched)
+npm run docker:up        # the API itself in Docker too (production image) on http://localhost:4001
 ```
+
+**API docs (Swagger UI):** http://localhost:4000/docs. Log in, click *Authorize*, try any endpoint.
+The raw OpenAPI spec is at `/docs.json`.
+
+## Deploy
+
+The production image is the [Dockerfile](Dockerfile) (Node 24, runs as a non-root user, health check
+on `/health`, graceful shutdown on `SIGTERM`). Any platform that runs Docker images works; it needs
+a MySQL 8 database (load `db/schema.sql` once) and a Redis. Set these environment variables:
+
+| Variable | Value |
+|---|---|
+| `DB_HOST` `DB_PORT` `DB_USER` `DB_PASSWORD` `DB_NAME` | the managed MySQL |
+| `DB_SSL` | `true` for a database reached over the internet |
+| `JWT_SECRET` | a new random value: `openssl rand -hex 32` |
+| `REDIS_URL` | the managed Redis (optional: without it the API reads MySQL) |
+| `SMTP_HOST` `SMTP_PORT` `MAIL_FROM` | an email provider (Mailpit is only for development) |
+| `TRUST_PROXY` | `1` behind the platform's load balancer, so rate limits see real client IPs |
+| `PORT` | usually set by the platform |
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs every test against real MySQL, Redis
+and Mailpit, and builds the Docker image, on every push and pull request.
 
 ## API
 
@@ -132,6 +157,7 @@ no seat is held by two bookings. Results on a MacBook, everything local:
 src/
   server.js           starts the HTTP server
   app.js              builds the Express app (tests import this)
+  docs/openapi.js     API description behind /docs (a test checks every documented route exists)
   config/db.js        MySQL connection pool
   config/mailer.js    SMTP connection (nodemailer → Mailpit locally)
   config/cache.js     Redis cache helpers; fall back to MySQL when Redis is down
@@ -144,7 +170,9 @@ src/
   schemas/            what each request body must look like (rules per field)
 db/schema.sql         tables, foreign keys + sample data, loaded on first `npm run db`
 db/test-db.sql        creates the separate test database
-scripts/              reset-test-db.js: rebuilds tixcore_test before every test run
+scripts/              reset-test-db.js (rebuilds tixcore_test before every test run), load-test.js
+Dockerfile            production image
+.github/workflows/    CI: tests + Docker build on every push
 test/                 tests (node:test, no extra libraries)
 uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 ```
@@ -164,7 +192,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 11:** Rate limiting and security headers
 - [x] **Level 12:** Caching popular events
 - [x] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
-- [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs
+- [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs (Docker, CI and Swagger done; deploy next)
 
 ## Engineering decisions
 

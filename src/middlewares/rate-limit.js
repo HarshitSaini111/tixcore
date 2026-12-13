@@ -5,7 +5,7 @@ import { AppError } from "./error.js";
 // error shape, plus RateLimit / Retry-After headers so a well-behaved client knows when to retry.
 // shortcut: counters live in this process's memory, so they reset on restart and each server
 // counts on its own; use a shared store (e.g. Redis) when running more than one instance.
-// shortcut: req.ip is the direct caller; behind a proxy/load balancer set app.set("trust proxy", 1).
+// Behind a load balancer, set TRUST_PROXY=1 (see app.js) or everyone shares the balancer's IP.
 const limiter = ({ windowMs, limit, key, message, ...rest }) =>
   rateLimit({
     windowMs,
