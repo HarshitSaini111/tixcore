@@ -103,6 +103,18 @@ export const openapi = {
     "/api/me": {
       get: { tags: ["Me"], summary: "The logged-in user", security: auth, responses: { 200: ok("You", ref("User")), 401: err("Login required") } },
     },
+    "/api/me/events": {
+      get: {
+        tags: ["Me"], summary: "Organizer dashboard: your events with seats sold, held and revenue", security: auth,
+        responses: {
+          200: ok("Events with sales", { type: "array", items: { type: "object", properties: {
+            id: { type: "integer" }, title: { type: "string" }, starts_at: { type: "string" }, total_seats: { type: "integer" },
+            sold: { type: "integer" }, held: { type: "integer" }, bookings: { type: "integer" }, revenue: { type: "string", example: "2998.00" },
+          } } }),
+          401: err("Login required"), 403: err("Organizers only"),
+        },
+      },
+    },
     "/api/me/bookings": {
       get: { tags: ["Me"], summary: "Your bookings, newest first", security: auth, responses: { 200: ok("Bookings", { type: "array", items: ref("Booking") }), 401: err("Login required") } },
     },
@@ -157,6 +169,18 @@ export const openapi = {
             id: { type: "integer" }, seat_number: { type: "integer" }, status: { type: "string", enum: ["available", "held", "booked"] },
           } } },
         } }), 404: err("Not found") },
+      },
+    },
+    "/api/events/{id}/attendees": {
+      get: {
+        tags: ["Events"], summary: "Who is coming: confirmed bookings with name, email and seats (the event's organizer only)", security: auth, parameters: [id],
+        responses: {
+          200: ok("Attendees", { type: "array", items: { type: "object", properties: {
+            booking_id: { type: "integer" }, name: { type: "string" }, email: { type: "string" },
+            seat_numbers: { type: "array", items: { type: "integer" } }, total_amount: { type: "string" }, created_at: { type: "string" },
+          } } }),
+          401: err("Login required"), 403: err("Not your event"), 404: err("Event not found"),
+        },
       },
     },
     "/api/events/{id}/poster": {

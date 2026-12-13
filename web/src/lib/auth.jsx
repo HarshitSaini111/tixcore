@@ -15,10 +15,18 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     handleUnauthorized(logout);
     if (!getToken()) return;
-    api("/me")
-      .then(({ data }) => setUser(data))
-      .catch(logout)
-      .finally(() => setReady(true));
+    // Only a 401 (expired/invalid token) logs out; api.js handles that. A server restart or a
+    // network blip just retries, so a hiccup never throws the user out.
+    let stop = false;
+    const check = (tries) =>
+      api("/me")
+        .then(({ data }) => { setUser(data); setReady(true); })
+        .catch((err) => {
+          if (err.status === 401 || tries <= 1) return setReady(true);
+          if (!stop) setTimeout(() => check(tries - 1), 1500);
+        });
+    check(5);
+    return () => { stop = true; };
   }, [logout]);
 
   const enter = async (path, body) => {

@@ -1,107 +1,111 @@
-import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/auth.jsx";
-import { useToast } from "../lib/toast.jsx";
-import { fromInput } from "../lib/format.js";
-import { Page, Button, Field, Empty, inputCls } from "../components/ui.jsx";
+import { formatDate, formatTime, rupees, toDate } from "../lib/format.js";
+import { Page, Button, Empty, Reveal, Spinner } from "../components/ui.jsx";
 import EventArt from "../components/EventArt.jsx";
 
-// Earliest allowed start: now, as "YYYY-MM-DDTHH:MM" in local time for the datetime-local input.
-const nowInput = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+function Stat({ label, value, accent }) {
+  return (
+    <div className="rounded-[24px] border border-line bg-panel p-6">
+      <p className="text-xs font-semibold uppercase tracking-[0.15em] text-mute">{label}</p>
+      <p className={`mt-3 font-display text-5xl leading-none ${accent ? "text-stage" : ""}`}>{value}</p>
+    </div>
+  );
+}
 
+// Sold (solid) and held (striped) as parts of one bar.
+function SalesBar({ sold, held, total }) {
+  const pct = (n) => `${Math.min(100, (n / total) * 100)}%`;
+  return (
+    <div>
+      <div className="flex h-2 overflow-hidden rounded-full bg-white/5" role="img" aria-label={`${sold} of ${total} sold, ${held} held`}>
+        <div className="stage-gradient" style={{ width: pct(sold) }} />
+        <div className="stripes bg-amber/40" style={{ width: pct(held) }} />
+      </div>
+      <p className="mt-2 text-xs text-mute">
+        <span className="font-semibold text-zinc-200">{sold}</span> / {total} sold
+        {held > 0 && <span className="text-amber"> · {held} being paid for</span>}
+      </p>
+    </div>
+  );
+}
+
+// /organizer: the organizer's events with sales, and links to edit them or see attendees.
 export default function Organizer() {
   const { user } = useAuth();
-  const toast = useToast();
-  const navigate = useNavigate();
-  const [form, setForm] = useState({ title: "", description: "", venue: "", city: "", starts_at: "", total_seats: 100, price: 499 });
-  const [poster, setPoster] = useState(null);
-  const [errors, setErrors] = useState({});
-  const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const [events, setEvents] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (user?.role !== "organizer") return;
+    api("/me/events").then(({ data }) => setEvents(data)).catch((err) => setError(err.message));
+  }, [user?.role]);
 
   if (user?.role !== "organizer") {
     return <Page className="max-w-3xl"><Empty title="Organizers only">Create an organizer account to host events.</Empty></Page>;
   }
+  if (error) return <Page className="max-w-3xl"><Empty title="Couldn't load your events">{error}</Empty></Page>;
+  if (!events) return <div className="pt-40"><Spinner /></div>;
 
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true);
-    setErrors({});
-    try {
-      const { data } = await api("/events", {
-        method: "POST",
-        body: {
-          ...form,
-          description: form.description || null,
-          starts_at: form.starts_at ? fromInput(form.starts_at) : "",
-          total_seats: Number(form.total_seats),
-          price: Number(form.price),
-        },
-      });
-      if (poster) {
-        const fd = new FormData();
-        fd.append("poster", poster);
-        await api(`/events/${data.id}/poster`, { method: "PUT", form: fd }).catch((err) => toast(`Event created, but the poster failed: ${err.message}`, "error"));
-      }
-      toast("Event is live!", "success");
-      navigate(`/events/${data.id}`);
-    } catch (err) {
-      if (Array.isArray(err.details)) setErrors(Object.fromEntries(err.details.map((d) => [d.field, d.message])));
-      toast(err.message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const preview = { id: form.title.length, title: form.title || "Your event", poster_url: poster ? URL.createObjectURL(poster) : null };
+  const totals = events.reduce(
+    (t, e) => ({ revenue: t.revenue + Number(e.revenue), sold: t.sold + e.sold, upcoming: t.upcoming + (toDate(e.starts_at) > new Date()) }),
+    { revenue: 0, sold: 0, upcoming: 0 }
+  );
 
   return (
     <Page>
-      <h1 className="font-display text-7xl uppercase leading-[0.85] sm:text-8xl">
-        Host an <span className="font-serif italic normal-case text-stage">event</span>
-      </h1>
-      <form onSubmit={submit} noValidate className="mt-12 grid gap-10 lg:grid-cols-[1.4fr_1fr]">
-        <div className="space-y-5">
-          <Field label="Title" error={errors.title}>
-            <input className={inputCls} value={form.title} onChange={set("title")} maxLength={150} placeholder="Arijit Singh Live" />
-          </Field>
-          <Field label="Description" error={errors.description}>
-            <textarea className={`${inputCls} min-h-28`} value={form.description} onChange={set("description")} maxLength={5000} />
-          </Field>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Field label="Venue" error={errors.venue}>
-              <input className={inputCls} value={form.venue} onChange={set("venue")} maxLength={150} />
-            </Field>
-            <Field label="City" error={errors.city}>
-              <input className={inputCls} value={form.city} onChange={set("city")} maxLength={80} />
-            </Field>
-          </div>
-          <div className="grid gap-5 sm:grid-cols-3">
-            <Field label="Starts at" error={errors.starts_at}>
-              <input className={inputCls} type="datetime-local" min={nowInput()} value={form.starts_at} onChange={set("starts_at")} />
-            </Field>
-            <Field label="Seats" error={errors.total_seats}>
-              <input className={inputCls} type="number" min={1} max={5000} value={form.total_seats} onChange={set("total_seats")} />
-            </Field>
-            <Field label="Price (₹)" error={errors.price}>
-              <input className={inputCls} type="number" min={0} step="0.01" value={form.price} onChange={set("price")} />
-            </Field>
-          </div>
-          <Button type="submit" variant="stage" disabled={busy} className="w-full py-4 text-base sm:w-auto sm:px-10">
-            {busy ? "Publishing…" : "Publish event →"}
-          </Button>
-        </div>
+      <div className="flex flex-wrap items-end justify-between gap-6">
+        <h1 className="font-display text-7xl uppercase leading-[0.85] sm:text-8xl">
+          Your <span className="font-serif italic normal-case text-stage">stage</span>
+        </h1>
+        <Button to="/organizer/new" variant="stage">+ New event</Button>
+      </div>
 
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-mute">Poster (optional)</p>
-          <label className="block cursor-pointer overflow-hidden rounded-[28px] border border-dashed border-line transition hover:border-rose/50">
-            <div className="aspect-[4/3]"><EventArt event={preview} /></div>
-            <p className="p-4 text-center text-sm text-mute">{poster ? poster.name : "Click to add a JPG, PNG or WebP (max 2 MB)"}</p>
-            <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => setPoster(e.target.files[0] ?? null)} />
-          </label>
+      <div className="mt-10 grid gap-4 sm:grid-cols-3">
+        <Stat label="Revenue" value={rupees(totals.revenue)} accent />
+        <Stat label="Tickets sold" value={totals.sold.toLocaleString("en-IN")} />
+        <Stat label="Upcoming events" value={totals.upcoming} />
+      </div>
+
+      {events.length === 0 ? (
+        <div className="mt-12">
+          <Empty title="No events yet">
+            <Button to="/organizer/new" className="mt-4">Host your first event →</Button>
+          </Empty>
         </div>
-      </form>
+      ) : (
+        <ul className="mt-12 space-y-4">
+          {events.map((e, i) => {
+            const past = toDate(e.starts_at) <= new Date();
+            return (
+              <Reveal key={e.id} delay={Math.min(i, 6) * 0.04}>
+                <li className={`grid items-center gap-5 rounded-[28px] border border-line bg-panel p-4 sm:grid-cols-[120px_1fr_200px_auto] ${past ? "opacity-60" : ""}`}>
+                  <Link to={`/events/${e.id}`} className="block aspect-[4/3] overflow-hidden rounded-2xl sm:aspect-square">
+                    <EventArt event={e} />
+                  </Link>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold uppercase tracking-[0.15em] text-amber">
+                      {past ? "Ended" : `${formatDate(e.starts_at)} · ${formatTime(e.starts_at)}`}
+                    </p>
+                    <h2 className="mt-1 truncate font-display text-3xl uppercase leading-none">{e.title}</h2>
+                    <p className="mt-1 truncate text-sm text-mute">{e.venue}, {e.city} · {Number(e.price) ? rupees(e.price) : "Free"}</p>
+                  </div>
+                  <div>
+                    <SalesBar sold={e.sold} held={e.held} total={e.total_seats} />
+                    <p className="mt-1 font-display text-2xl">{rupees(e.revenue)}</p>
+                  </div>
+                  <div className="flex gap-2 sm:flex-col">
+                    <Button to={`/organizer/events/${e.id}/attendees`} variant="ghost" className="px-4 py-2 text-xs">Attendees ({e.bookings})</Button>
+                    {!past && <Button to={`/organizer/events/${e.id}/edit`} variant="ghost" className="px-4 py-2 text-xs">Edit</Button>}
+                  </div>
+                </li>
+              </Reveal>
+            );
+          })}
+        </ul>
+      )}
     </Page>
   );
 }

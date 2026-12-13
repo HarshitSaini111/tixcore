@@ -21,6 +21,7 @@ const organizer = [requireAuth, requireRole("organizer")];
 router.post("/", organizer, validateBody(createEvent), events.create); //      POST  /api/events
 router.patch("/:id", organizer, validateBody(updateEvent), events.update); //  PATCH /api/events/1
 router.delete("/:id", organizer, events.remove); // DELETE /api/events/1
+router.get("/:id/attendees", organizer, events.attendees); //   GET /api/events/1/attendees (owner only)
 router.put("/:id/poster", organizer, posterUpload, events.uploadPoster); // PUT /api/events/1/poster (multipart)
 
 // Any logged-in user can book seats.

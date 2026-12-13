@@ -12,6 +12,8 @@ import Booking from "./pages/Booking.jsx";
 import MyTickets from "./pages/MyTickets.jsx";
 import Login from "./pages/Login.jsx";
 import Organizer from "./pages/Organizer.jsx";
+import EventEditor from "./pages/EventEditor.jsx";
+import Attendees from "./pages/Attendees.jsx";
 import NotFound from "./pages/NotFound.jsx";
 
 const router = createBrowserRouter([
@@ -25,6 +27,9 @@ const router = createBrowserRouter([
       { path: "/bookings/:id", element: <RequireAuth><Booking /></RequireAuth> },
       { path: "/me", element: <RequireAuth><MyTickets /></RequireAuth> },
       { path: "/organizer", element: <RequireAuth><Organizer /></RequireAuth> },
+      { path: "/organizer/new", element: <RequireAuth><EventEditor /></RequireAuth> },
+      { path: "/organizer/events/:id/edit", element: <RequireAuth><EventEditor /></RequireAuth> },
+      { path: "/organizer/events/:id/attendees", element: <RequireAuth><Attendees /></RequireAuth> },
       { path: "*", element: <NotFound /> },
     ],
   },

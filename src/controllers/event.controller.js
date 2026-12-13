@@ -1,4 +1,5 @@
 import * as Event from "../models/event.model.js";
+import * as Organizer from "../models/organizer.model.js";
 import { AppError } from "../middlewares/error.js";
 import { parseId } from "../middlewares/validate.js";
 import { detectImage, savePoster, deletePoster } from "../middlewares/upload.js";
@@ -35,7 +36,7 @@ export async function seats(req, res) {
 async function findOwnEvent(req) {
   const event = await Event.findById(parseId(req.params.id));
   if (!event) throw new AppError(404, "Event not found");
-  if (event.organizer_id !== req.user.id) throw new AppError(403, "You can only change your own events");
+  if (event.organizer_id !== req.user.id) throw new AppError(403, "This is not your event");
   return event;
 }
 
@@ -65,6 +66,12 @@ export async function remove(req, res) {
   if (!deleted) throw new AppError(404, "Event not found");
   await deletePoster(poster_url); // the row is gone, so the file is too
   res.status(204).end();
+}
+
+// GET /api/events/:id/attendees: names and emails, so only the event's own organizer may see them.
+export async function attendees(req, res) {
+  const event = await findOwnEvent(req);
+  res.json({ data: await Organizer.attendees(event.id) });
 }
 
 // PUT /api/events/:id/poster with multipart field "poster". Uploading again replaces the old one.

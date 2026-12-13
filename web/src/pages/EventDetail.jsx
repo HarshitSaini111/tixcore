@@ -162,6 +162,8 @@ export default function EventDetail() {
         {isOwner && (
           <div className="mb-10 flex flex-wrap items-center gap-3 rounded-3xl border border-amber/30 bg-amber/5 p-5">
             <p className="mr-auto text-sm text-amber">You're the organizer of this event.</p>
+            <Button to={`/organizer/events/${event.id}/edit`} variant="ghost" className="py-2.5">Edit</Button>
+            <Button to={`/organizer/events/${event.id}/attendees`} variant="ghost" className="py-2.5">Attendees</Button>
             <label className="cursor-pointer rounded-full border border-line bg-white/5 px-5 py-2.5 text-sm font-semibold hover:bg-white/10">
               Upload poster
               <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => e.target.files[0] && uploadPoster(e.target.files[0])} />
