@@ -10,7 +10,13 @@ export async function findById(id) {
 
 // The only query that reads password_hash; used by login and nowhere else.
 export async function findByEmailWithHash(email) {
-  const [rows] = await pool.query(`SELECT ${PUBLIC_COLUMNS}, password_hash FROM users WHERE email = ?`, [email]);
+  const [rows] = await pool.query(`SELECT ${PUBLIC_COLUMNS}, password_hash, token_version FROM users WHERE email = ?`, [email]);
+  return rows[0] ?? null;
+}
+
+// For checking a login token: the public user plus the session version the token must match.
+export async function findForAuth(id) {
+  const [rows] = await pool.query(`SELECT ${PUBLIC_COLUMNS}, token_version FROM users WHERE id = ?`, [id]);
   return rows[0] ?? null;
 }
 

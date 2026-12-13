@@ -9,7 +9,23 @@ CREATE TABLE IF NOT EXISTS users (
   -- bcrypt output (60 chars) includes its own salt and cost; the real password is never stored.
   password_hash  VARCHAR(255) NOT NULL,
   role           ENUM('attendee', 'organizer') NOT NULL DEFAULT 'attendee',
+  -- Goes up when the password is reset. Every login token carries the number it was issued with,
+  -- so bumping it logs out every old session at once (e.g. one an attacker stole).
+  token_version  INT UNSIGNED NOT NULL DEFAULT 0,
   created_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Forgot password: one row per emailed link. Only the SHA-256 of the token is stored, so someone
+-- who reads this table (a leaked backup) still can't use the links. A link works once, for 30 minutes.
+CREATE TABLE IF NOT EXISTS password_resets (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT UNSIGNED NOT NULL,
+  token_hash  CHAR(64)     NOT NULL UNIQUE,
+  expires_at  DATETIME     NOT NULL,
+  used_at     DATETIME     NULL,
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_password_resets_user (user_id, created_at),
+  CONSTRAINT fk_password_resets_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS events (

@@ -31,9 +31,9 @@ test("signup returns a user and a working token, never the password", async () =
   const [[row]] = await pool.query("SELECT password_hash FROM users WHERE email = ?", ["neha@example.com"]);
   assert.match(row.password_hash, /^\$2b\$10\$.{53}$/);
 
-  // The token only carries the user id: a JWT can be decoded by anyone
+  // The token only carries the user id and a version number: a JWT can be decoded by anyone
   const payload = jwt.decode(body.data.token);
-  assert.deepEqual(Object.keys(payload).sort(), ["exp", "iat", "sub"]);
+  assert.deepEqual(Object.keys(payload).sort(), ["exp", "iat", "sub", "ver"]); // ver = session version (password reset bumps it)
 });
 
 test("the same email can't sign up twice, whatever its case", async () => {

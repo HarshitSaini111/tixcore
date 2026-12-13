@@ -11,7 +11,8 @@ const ALGORITHM = "HS256";
 
 export function signToken(user) {
   // Only the user id goes in: a JWT is signed, not encrypted, so anyone can read what's inside.
-  return jwt.sign({}, SECRET, { subject: String(user.id), expiresIn: "1h", algorithm: ALGORITHM });
+  // ver = the user's token_version now; a password reset bumps it and this token stops working.
+  return jwt.sign({ ver: user.token_version ?? 0 }, SECRET, { subject: String(user.id), expiresIn: "1h", algorithm: ALGORITHM });
 }
 
 // Reads "Authorization: Bearer <token>", checks it, and puts the user on req.user.
@@ -28,8 +29,10 @@ export async function requireAuth(req, res, next) {
   }
 
   // Look the user up on every request, so a deleted user or a changed role takes effect immediately.
-  const user = await User.findById(Number(payload.sub));
-  if (!user) throw new AppError(401, "Invalid or expired token");
+  const found = await User.findForAuth(Number(payload.sub));
+  // Wrong version = issued before the last password reset (logged out everywhere).
+  if (!found || (payload.ver ?? 0) !== found.token_version) throw new AppError(401, "Invalid or expired token");
+  const { token_version, ...user } = found; // eslint-disable-line no-unused-vars
   req.user = user;
   next();
 }

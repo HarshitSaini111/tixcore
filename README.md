@@ -237,6 +237,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Extra:** Payments (Razorpay + mock gateway, signature checks, automatic refunds)
 - [x] **Extra:** Organizer dashboard (sales per event, edit events, attendee list with CSV export)
 - [x] **Extra:** QR tickets (HMAC-signed codes) and door check-in that admits each ticket once
+- [x] **Extra:** Forgot / reset password (hashed one-time tokens, no account discovery, signs out old sessions)
 - [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs (Docker, CI, Swagger and a React website done; deploy next)
 
 ## Engineering decisions

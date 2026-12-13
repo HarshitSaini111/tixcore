@@ -93,6 +93,23 @@ export const openapi = {
         responses: { 201: ok("Account created", ref("Auth")), 400: err("Invalid input"), 409: err("Email already registered"), 429: err("Too many attempts") },
       },
     },
+    "/api/auth/forgot-password": {
+      post: {
+        tags: ["Auth"], summary: "Email a password reset link (works once, for 30 minutes)",
+        description: "Always answers the same, whether or not the email has an account, so it can't be used to discover accounts. At most one email a minute per account.",
+        requestBody: { required: true, content: json({ type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } }) },
+        responses: { 200: { description: "Same message for every email" }, 400: err("Invalid email"), 429: err("Too many requests") },
+      },
+    },
+    "/api/auth/reset-password": {
+      post: {
+        tags: ["Auth"], summary: "Set a new password with the token from the email; signs out every existing session",
+        requestBody: { required: true, content: json({ type: "object", required: ["token", "password"], properties: {
+          token: { type: "string", description: "From the link's #token=…" }, password: { type: "string", minLength: 8, description: "8 to 72 bytes" },
+        } }) },
+        responses: { 200: { description: "Password changed" }, 400: err("INVALID_RESET_TOKEN (wrong, used or expired) or a weak password"), 429: err("Too many requests") },
+      },
+    },
     "/api/auth/login": {
       post: {
         tags: ["Auth"], summary: "Log in and get a JWT (valid 1 hour)",

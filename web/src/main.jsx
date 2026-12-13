@@ -16,6 +16,7 @@ import EventEditor from "./pages/EventEditor.jsx";
 import Attendees from "./pages/Attendees.jsx";
 import CheckIn from "./pages/CheckIn.jsx";
 import NotFound from "./pages/NotFound.jsx";
+import { ForgotPassword, ResetPassword } from "./pages/PasswordReset.jsx";
 
 const router = createBrowserRouter([
   {
@@ -25,6 +26,8 @@ const router = createBrowserRouter([
       { path: "/events", element: <Events /> },
       { path: "/events/:id", element: <EventDetail /> },
       { path: "/login", element: <Login /> },
+      { path: "/forgot-password", element: <ForgotPassword /> },
+      { path: "/reset-password", element: <ResetPassword /> },
       { path: "/bookings/:id", element: <RequireAuth><Booking /></RequireAuth> },
       { path: "/me", element: <RequireAuth><MyTickets /></RequireAuth> },
       { path: "/organizer", element: <RequireAuth><Organizer /></RequireAuth> },

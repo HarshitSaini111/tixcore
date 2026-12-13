@@ -19,6 +19,12 @@ export const signup = {
   role: oneOf({ values: ["attendee", "organizer"], default: "attendee" }),
 };
 
+export const forgotPassword = { email };
+export const resetPassword = {
+  token: string({ max: 100, pattern: /^[A-Za-z0-9_-]+$/, patternMessage: "is not a valid reset token" }),
+  password,
+};
+
 // Login only checks the shape. Length rules here would tell attackers the password policy for free.
 export const login = {
   email: string({ lowercase: true }),

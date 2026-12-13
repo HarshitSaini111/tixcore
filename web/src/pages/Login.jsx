@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { motion } from "motion/react";
 import { useAuth } from "../lib/auth.jsx";
 import { useToast } from "../lib/toast.jsx";
@@ -120,6 +120,10 @@ export default function Login() {
               </Field>
             )}
           </div>
+
+          {mode === "login" && (
+            <Link to="/forgot-password" className="mt-3 block text-right text-sm text-mute hover:text-white">Forgot password?</Link>
+          )}
 
           <Button type="submit" variant="stage" disabled={busy} className="mt-8 w-full py-4 text-base">
             {busy ? "One moment…" : mode === "login" ? "Sign in →" : "Create account →"}

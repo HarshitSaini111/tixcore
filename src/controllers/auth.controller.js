@@ -2,6 +2,7 @@ import bcrypt from "bcrypt";
 import * as User from "../models/user.model.js";
 import { AppError } from "../middlewares/error.js";
 import { signToken } from "../middlewares/auth.js";
+import * as PasswordReset from "../models/password-reset.model.js";
 
 // Bodies are already checked and cleaned by validateBody (see src/schemas/auth.schema.js):
 // email is trimmed + lower-cased, role defaults to "attendee", unknown fields are dropped.
@@ -34,6 +35,19 @@ export async function login(req, res) {
   // Same message for "no such email" and "wrong password", so attackers can't discover accounts.
   if (!found || !ok) throw new AppError(401, "Invalid email or password");
 
-  const { password_hash, ...user } = found; // eslint-disable-line no-unused-vars
-  res.json({ data: { user, token: signToken(user) } });
+  const { password_hash, token_version, ...user } = found; // eslint-disable-line no-unused-vars
+  res.json({ data: { user, token: signToken(found) } });
+}
+
+// POST /api/auth/forgot-password { email }: always the same answer, so it can't be used to find out
+// who has an account. The lookup and email happen after the response, so timing gives nothing away too.
+export function forgotPassword(req, res) {
+  res.json({ data: { message: "If an account exists for that email, a reset link is on its way." } });
+  PasswordReset.requestReset(req.body.email).catch((err) => console.error("password reset email failed:", err.message));
+}
+
+// POST /api/auth/reset-password { token, password }
+export async function resetPassword(req, res) {
+  await PasswordReset.resetPassword(req.body.token, req.body.password);
+  res.json({ data: { message: "Password changed. Sign in with your new password." } });
 }
