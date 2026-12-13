@@ -7,12 +7,14 @@ import { rupees } from "../lib/format.js";
 import { Page, Button, Spinner, Empty } from "../components/ui.jsx";
 import Countdown from "../components/Countdown.jsx";
 import Ticket from "../components/Ticket.jsx";
+import Checkout from "../components/Checkout.jsx";
 
 export default function Booking() {
   const { id } = useParams();
   const toast = useToast();
   const [booking, setBooking] = useState(undefined);
   const [busy, setBusy] = useState(null);
+  const [paying, setPaying] = useState(false);
 
   // The API has no GET /bookings/:id, so find it among the user's own bookings.
   const load = useCallback(
@@ -28,7 +30,10 @@ export default function Booking() {
     try {
       const { data } = await api(`/bookings/${id}/${action}`, { method: "POST" });
       setBooking(data);
-      toast(action === "confirm" ? "Paid! Your tickets are confirmed." : "Booking cancelled, seats released.", "success");
+      toast(
+        action === "confirm" ? "Your tickets are confirmed." : data.payment_status === "refunded" ? "Cancelled. Your payment is being refunded." : "Booking cancelled, seats released.",
+        "success"
+      );
     } catch (err) {
       toast(err.message, "error");
       load();
@@ -43,6 +48,8 @@ export default function Booking() {
   }
 
   const pending = booking.status === "pending";
+  const free = Number(booking.total_amount) === 0;
+  const closeCheckout = () => setPaying(false);
   return (
     <Page className="max-w-3xl">
       {pending ? (
@@ -54,14 +61,21 @@ export default function Booking() {
           <div className="mt-10"><Countdown seconds={booking.hold_seconds_left} onEnd={load} /></div>
           <div className="mt-10"><Ticket booking={booking} link={false} /></div>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-            <Button variant="stage" className="flex-1 py-4 text-base" disabled={!!busy} onClick={() => act("confirm")}>
-              {busy === "confirm" ? "Paying…" : `Pay ${rupees(booking.total_amount)}`}
+            <Button variant="stage" className="flex-1 py-4 text-base" disabled={!!busy} onClick={() => (free ? act("confirm") : setPaying(true))}>
+              {busy === "confirm" ? "Confirming…" : free ? "Get free tickets" : `Pay ${rupees(booking.total_amount)}`}
             </Button>
             <Button variant="ghost" className="py-4" disabled={!!busy} onClick={() => act("cancel")}>
               {busy === "cancel" ? "Cancelling…" : "Release seats"}
             </Button>
           </div>
-          <p className="mt-4 text-center text-xs text-mute">Demo checkout: no real payment is taken.</p>
+          <p className="mt-4 text-center text-xs text-mute">🔒 Payments are verified on the server. Test mode: no real money moves.</p>
+          <Checkout
+            booking={booking}
+            open={paying}
+            onClose={closeCheckout}
+            onDone={(b) => { closeCheckout(); setBooking(b); toast("Payment received. You're in!", "success"); }}
+            onFail={(err) => { closeCheckout(); toast(err.message, "error"); load(); }}
+          />
         </>
       ) : booking.status === "confirmed" ? (
         <>
@@ -83,7 +97,7 @@ export default function Booking() {
           </motion.div>
           <div className="mt-8 flex justify-center gap-3">
             <Button to="/me" variant="ghost">All my tickets</Button>
-            <Button variant="danger" disabled={!!busy} onClick={() => act("cancel")}>Cancel booking</Button>
+            <Button variant="danger" disabled={!!busy} onClick={() => act("cancel")}>{booking.payment_status === "paid" ? "Cancel & refund" : "Cancel booking"}</Button>
           </div>
         </>
       ) : (
@@ -93,6 +107,7 @@ export default function Booking() {
           </h1>
           <p className="mt-4 text-center text-mute">
             {booking.status === "expired" ? "The 10-minute hold ran out and the seats went back on sale." : "These seats are back on sale."}
+            {booking.payment_status === "refunded" && " Your payment was refunded to the original card."}
           </p>
           <div className="mt-10"><Ticket booking={booking} link={false} /></div>
           <div className="mt-8 flex justify-center">

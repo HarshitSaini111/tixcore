@@ -17,6 +17,11 @@ export default function Ticket({ booking, link = true }) {
         <span className={`inline-block rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${BADGE[booking.status]}`}>
           {LABEL[booking.status]}
         </span>
+        {booking.payment_status && (
+          <span className={`ml-2 inline-block rounded-full border px-3 py-1 text-[11px] font-semibold uppercase tracking-wider ${booking.payment_status === "paid" ? "border-mint/30 text-mint" : "border-amber/30 text-amber"}`}>
+            {booking.payment_status === "paid" ? "Paid" : "Refunded"}
+          </span>
+        )}
         <h3 className="mt-4 font-display text-3xl uppercase leading-none tracking-wide">{booking.event.title}</h3>
         <p className="mt-2 text-sm text-mute">
           {formatDate(booking.event.starts_at)} · {formatTime(booking.event.starts_at)}

@@ -18,3 +18,22 @@ export const pool = mysql.createPool({
   // DB_SSL=true: encrypted connection whose certificate is checked (managed cloud databases).
   ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: true } : undefined,
 });
+
+// Runs fn(conn) inside one transaction: COMMIT if it returns, ROLLBACK if it throws.
+// READ COMMITTED for the same reason as booking (see booking.model.js): after waiting for a lock,
+// a query must see what the other transaction just committed.
+export async function transaction(fn) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+    await conn.beginTransaction();
+    const result = await fn(conn);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}

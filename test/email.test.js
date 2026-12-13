@@ -13,7 +13,7 @@ let nextSeat = 1;
 before(async () => {
   [rohan, aarav] = await Promise.all(["rohan", "aarav"].map((u) => login(`${u}@example.com`)));
   const { body } = await send("POST", "/events", {
-    title: `<script>alert(1)</script> & "Friends"`, venue: "Hall", city: "Mailpur", total_seats: 50, price: 250,
+    title: `<script>alert(1)</script> & "Friends"`, venue: "Hall", city: "Mailpur", total_seats: 50, price: 0, // free, so /confirm works
     starts_at: `${new Date().getFullYear() + 1}-12-01 19:00:00`,
   }, rohan);
   eventId = body.data.id;

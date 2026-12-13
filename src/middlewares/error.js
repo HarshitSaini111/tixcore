@@ -5,6 +5,7 @@
 const CODE_FOR_STATUS = {
   400: "BAD_REQUEST",
   401: "UNAUTHORIZED",
+  402: "PAYMENT_REQUIRED",
   403: "FORBIDDEN",
   404: "NOT_FOUND",
   409: "CONFLICT",
@@ -12,6 +13,7 @@ const CODE_FOR_STATUS = {
   413: "PAYLOAD_TOO_LARGE",
   429: "RATE_LIMITED",
   500: "INTERNAL_ERROR",
+  502: "BAD_GATEWAY",
 };
 
 // An error we throw on purpose, with the HTTP status it should become.

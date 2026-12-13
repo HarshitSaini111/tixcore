@@ -8,6 +8,7 @@ import eventRoutes from "./routes/event.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import bookingRoutes from "./routes/booking.routes.js";
+import paymentRoutes from "./routes/payment.routes.js";
 import { errorHandler, notFound } from "./middlewares/error.js";
 import { pool } from "./config/db.js";
 import { UPLOAD_DIR } from "./middlewares/upload.js";
@@ -24,8 +25,22 @@ app.set("trust proxy", Number(process.env.TRUST_PROXY) || false);
 // Security headers on every response: nosniff (no guessing file types), a strict
 // Content-Security-Policy, frame blocking (no clickjacking), HSTS (HTTPS only), and more.
 // Cross-origin resource policy is relaxed so a frontend on another domain can show poster images.
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+// The CSP also allows Razorpay's checkout script and popup, and nothing else from outside.
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    contentSecurityPolicy: {
+      directives: {
+        "script-src": ["'self'", "https://checkout.razorpay.com"],
+        "frame-src": ["'self'", "https://api.razorpay.com", "https://checkout.razorpay.com"],
+        "connect-src": ["'self'", "https://api.razorpay.com", "https://lumberjack.razorpay.com"],
+      },
+    },
+  })
+);
 
+// Before express.json: the webhook needs the raw bytes to check Razorpay's signature.
+app.use("/api", apiLimiter, paymentRoutes);
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/health", async (req, res) => {
@@ -48,7 +63,6 @@ app.use(
 app.get("/docs.json", (req, res) => res.json(openapi));
 app.use("/docs", swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: "TixCore API docs" }));
 
-app.use("/api", apiLimiter);
 app.use("/api/events", eventRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/me", userRoutes);

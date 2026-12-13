@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { pool } from "../config/db.js";
+import { pool, transaction } from "../config/db.js";
 import { AppError } from "../middlewares/error.js";
 import { enqueueBookingConfirmed } from "./email.model.js";
+import { refundCaptured } from "./payment.model.js";
 
 // How long seats stay held while the user pays.
 export const HOLD_MINUTES = Number(process.env.HOLD_MINUTES ?? 10);
@@ -24,6 +25,10 @@ async function select(where, params) {
             IF(b.status = 'pending', GREATEST(TIMESTAMPDIFF(SECOND, NOW(), b.hold_expires_at), 0), NULL)
               AS hold_seconds_left,
             b.total_amount, b.created_at,
+            -- 'paid' if a payment is captured, 'refunded' if it was paid back, NULL if never paid
+            (SELECT IF(SUM(p.status = 'captured') > 0, 'paid', IF(COUNT(*) > 0, 'refunded', NULL))
+             FROM payment_orders o JOIN payments p ON p.order_id = o.order_id
+             WHERE o.booking_id = b.id) AS payment_status,
             e.id AS event_id, e.title AS event_title, e.venue, e.city, e.starts_at,
             GROUP_CONCAT(s.seat_number ORDER BY s.seat_number) AS seat_numbers
      FROM bookings b
@@ -153,54 +158,53 @@ async function book({ userId, eventId, seatNumbers, idempotencyKey, hash }) {
 
 // Loads the user's own booking. Someone else's booking looks exactly like a missing one,
 // so ids can't be probed.
-async function findOwn(bookingId, userId) {
+export async function findOwn(bookingId, userId) {
   const booking = await findById(bookingId);
   if (!booking || booking.user_id !== userId) throw new AppError(404, "Booking not found");
   return booking;
 }
 
 // Why an UPDATE matched nothing: turn the booking's current status into the right error.
-function closedError(status) {
+export function closedError(status) {
   if (status === "cancelled") return new AppError(409, "Booking is already cancelled", undefined, "ALREADY_CANCELLED");
   return new AppError(409, "The 10-minute hold ran out; book the seats again", undefined, "HOLD_EXPIRED");
 }
 
 // ---------- Paying: pending → confirmed ----------
 
+// Inside an open transaction: confirm the hold if it's still running, and queue the email.
+// Used by free bookings (confirm below) and by payments (payment.model.js). Returns true if it confirmed.
+export async function confirmLocked(conn, bookingId, userId) {
+  // Lock the same seat rows, in the same order, as a new booking would. While we hold them,
+  // nobody can grab these seats in the last instant before the hold ends.
+  await conn.query(
+    `SELECT s.id FROM seats s JOIN booking_seats bs ON bs.seat_id = s.id
+     WHERE bs.booking_id = ? ORDER BY s.seat_number FOR UPDATE`,
+    [bookingId]
+  );
+  // Only a hold that is still running can be confirmed. One statement checks and changes it.
+  const [result] = await conn.query(
+    `UPDATE bookings SET status = 'confirmed', hold_expires_at = NULL
+     WHERE id = ? AND user_id = ? AND status = 'pending' AND hold_expires_at > NOW()`,
+    [bookingId, userId]
+  );
+  // Only the request that actually confirmed it queues the email (never twice).
+  if (result.affectedRows === 1) await enqueueBookingConfirmed(conn, bookingId);
+  return result.affectedRows === 1;
+}
+
+// POST /api/bookings/:id/confirm: free bookings only. Anything that costs money goes through a
+// payment (payment.model.js), so nobody can get a paid ticket by calling this directly.
 export async function confirm({ bookingId, userId }) {
   const booking = await findOwn(bookingId, userId);
-  if (booking.status === "confirmed") return booking; // paying twice changes nothing (idempotent)
-
-  const conn = await pool.getConnection();
-  try {
-    await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
-    await conn.beginTransaction();
-    // Lock the same seat rows, in the same order, as a new booking would. While we hold them,
-    // nobody can grab these seats in the last instant before the hold ends.
-    await conn.query(
-      `SELECT s.id FROM seats s JOIN booking_seats bs ON bs.seat_id = s.id
-       WHERE bs.booking_id = ? ORDER BY s.seat_number FOR UPDATE`,
-      [bookingId]
-    );
-    // Only a hold that is still running can be paid. One statement checks and changes it.
-    const [result] = await conn.query(
-      `UPDATE bookings SET status = 'confirmed', hold_expires_at = NULL
-       WHERE id = ? AND user_id = ? AND status = 'pending' AND hold_expires_at > NOW()`,
-      [bookingId, userId]
-    );
-    // Only the request that actually confirmed it queues the email (never twice).
-    if (result.affectedRows === 1) await enqueueBookingConfirmed(conn, bookingId);
-    await conn.commit();
-    if (result.affectedRows === 0) {
-      const now = await findById(bookingId);
-      if (now.status === "confirmed") return now; // a parallel confirm won; same result
-      throw closedError(now.status);
-    }
-  } catch (err) {
-    await conn.rollback();
-    throw err;
-  } finally {
-    conn.release();
+  if (booking.status === "confirmed") return booking; // confirming twice changes nothing (idempotent)
+  if (Number(booking.total_amount) > 0) {
+    throw new AppError(402, "This booking costs money: pay with POST /api/bookings/:id/payment", undefined, "PAYMENT_REQUIRED");
+  }
+  const confirmed = await transaction((conn) => confirmLocked(conn, bookingId, userId));
+  if (!confirmed) {
+    const now = await findById(bookingId);
+    if (now.status !== "confirmed") throw closedError(now.status); // else a parallel confirm won; same result
   }
   return findById(bookingId);
 }
@@ -208,15 +212,24 @@ export async function confirm({ bookingId, userId }) {
 // ---------- Cancelling: frees the seats ----------
 
 // One UPDATE does check-and-change atomically: two cancels at once can't both succeed.
+// A paid booking gets its money back in the same transaction: if the refund fails, the booking
+// stays confirmed (rollback) and the user can try again, so it's never "cancelled but not refunded".
 export async function cancel({ bookingId, userId }) {
   const booking = await findOwn(bookingId, userId);
   if (hasStarted(booking.event.starts_at)) throw new AppError(400, "This event has already started", undefined, "EVENT_STARTED");
 
-  const [result] = await pool.query(
-    `UPDATE bookings b SET b.status = 'cancelled' WHERE b.id = ? AND b.user_id = ? AND ${HOLDS_SEATS}`,
-    [bookingId, userId]
-  );
-  if (result.affectedRows === 0) throw closedError((await findById(bookingId)).status);
+  const cancelled = await transaction(async (conn) => {
+    // Payment first, booking second: the same lock order as paying, so the two can't deadlock.
+    await conn.query("SELECT id FROM payment_orders WHERE booking_id = ? FOR UPDATE", [bookingId]);
+    const [result] = await conn.query(
+      `UPDATE bookings b SET b.status = 'cancelled' WHERE b.id = ? AND b.user_id = ? AND ${HOLDS_SEATS}`,
+      [bookingId, userId]
+    );
+    if (result.affectedRows === 0) return false;
+    await refundCaptured(conn, bookingId, "cancelled");
+    return true;
+  });
+  if (!cancelled) throw closedError((await findById(bookingId)).status);
   return findById(bookingId);
 }
 

@@ -148,8 +148,26 @@ Errors always look the same, so a frontend can handle them in one place:
 ```
 
 `code` is stable (use it in `if`/`switch`): `VALIDATION_FAILED`, `INVALID_BODY`, `INVALID_JSON`, `INVALID_ID`,
-`UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `ROUTE_NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`.
+`UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `ROUTE_NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`,
+`PAYMENT_REQUIRED`, `INVALID_SIGNATURE`, `CARD_DECLINED`, `ALREADY_PAID`, `PAYMENT_GATEWAY_ERROR`.
 `message` is for humans and may change.
+
+## Payments
+
+Paid bookings go through a payment gateway; free ones use `POST /api/bookings/:id/confirm`.
+
+1. `POST /api/bookings/:id/payment` creates a gateway **order**. The amount comes from the database, never from the browser.
+2. The buyer pays on the gateway's checkout and gets back `payment_id` + `signature`.
+3. `POST /api/bookings/:id/payment/verify` recomputes the HMAC-SHA256 signature with a secret the browser never sees (constant-time compare). Only a match confirms the booking.
+
+The gateway is **Razorpay** when `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` are set (test keys work), otherwise a built-in **mock gateway** that behaves the same way. Mock test cards: `4111 1111 1111 1111` succeeds, `4000 0000 0000 0002` is declined; any future expiry and CVC.
+
+Money is never silently kept:
+- a second payment for the same booking (double click, two tabs) is refunded (`reason: duplicate`);
+- a payment that arrives after the 10-minute hold ran out is refunded (`HOLD_EXPIRED`, `details.refunded: true`);
+- cancelling a paid booking refunds it in the same transaction.
+
+Each settlement locks the booking's payment order row, so verify retries, the Razorpay webhook (`POST /api/payments/razorpay/webhook`, signed with `RAZORPAY_WEBHOOK_SECRET`) and cancels can't race. Amounts are stored as integer paise.
 
 ## Load test
 
@@ -216,6 +234,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 11:** Rate limiting and security headers
 - [x] **Level 12:** Caching popular events
 - [x] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
+- [x] **Extra:** Payments (Razorpay + mock gateway, signature checks, automatic refunds)
 - [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs (Docker, CI, Swagger and a React website done; deploy next)
 
 ## Engineering decisions

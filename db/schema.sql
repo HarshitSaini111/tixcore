@@ -103,6 +103,37 @@ CREATE TABLE IF NOT EXISTS email_outbox (
   CONSTRAINT fk_outbox_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
 );
 
+-- Payments. One gateway "order" per booking (the amount to pay), and one row per payment made
+-- against it. A booking is paid when one of its payments is 'captured'. Extra payments (a double
+-- click that charged twice, a payment that arrived after the hold ran out, a cancelled booking)
+-- are refunded and kept here with the reason, so every rupee in and out can be traced.
+CREATE TABLE IF NOT EXISTS payment_orders (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  booking_id    INT UNSIGNED NOT NULL,
+  provider      ENUM('mock', 'razorpay') NOT NULL,
+  order_id      VARCHAR(64)  NOT NULL,           -- the gateway's id, e.g. order_Nx1…
+  amount_paise  INT UNSIGNED NOT NULL,           -- money as whole paise: no rounding, ever
+  currency      CHAR(3)      NOT NULL DEFAULT 'INR',
+  created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_orders_booking (booking_id),
+  UNIQUE KEY uq_orders_order (order_id),
+  CONSTRAINT fk_orders_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id    VARCHAR(64) NOT NULL,
+  payment_id  VARCHAR(64) NOT NULL,              -- the gateway's id, e.g. pay_Nx1…
+  status      ENUM('captured', 'refunded') NOT NULL,
+  reason      ENUM('duplicate', 'hold_expired', 'cancelled') NULL, -- why it was refunded
+  refund_id   VARCHAR(64) NULL,
+  created_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_payments_payment (payment_id),   -- the same payment can never be counted twice
+  INDEX idx_payments_order (order_id, status),
+  CONSTRAINT fk_payments_order FOREIGN KEY (order_id) REFERENCES payment_orders(order_id) ON DELETE CASCADE
+);
+
 -- ---------- Sample data ----------
 
 -- Demo accounts for local development only. Every password is: password123

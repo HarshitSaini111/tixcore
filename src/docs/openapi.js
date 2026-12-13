@@ -28,7 +28,7 @@ export const openapi = {
       "Every error looks like `{ \"error\": { \"code\", \"message\", \"details?\" } }`. Rate-limited requests get 429 `RATE_LIMITED` with a `Retry-After` header.",
   },
   servers: [{ url: "/" }],
-  tags: [{ name: "Auth" }, { name: "Me" }, { name: "Events" }, { name: "Bookings" }, { name: "System" }],
+  tags: [{ name: "Auth" }, { name: "Me" }, { name: "Events" }, { name: "Bookings" }, { name: "Payments" }, { name: "System" }],
   components: {
     securitySchemes: { bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" } },
     schemas: {
@@ -68,6 +68,7 @@ export const openapi = {
           status: { type: "string", enum: ["pending", "confirmed", "cancelled", "expired"] },
           hold_seconds_left: { type: "integer", nullable: true, description: "Seconds left to pay a pending hold" },
           total_amount: { type: "string", example: "2998.00" }, created_at: { type: "string" },
+          payment_status: { type: "string", enum: ["paid", "refunded"], nullable: true },
           event: { type: "object", properties: { id: { type: "integer" }, title: { type: "string" }, venue: { type: "string" }, city: { type: "string" }, starts_at: { type: "string" } } },
           seat_numbers: { type: "array", items: { type: "integer" } },
         },
@@ -170,7 +171,7 @@ export const openapi = {
     "/api/events/{id}/bookings": {
       post: {
         tags: ["Bookings"], summary: "Hold seats for 10 minutes", security: auth,
-        description: "Creates a **pending** booking. Pay with `/api/bookings/{id}/confirm` within 10 minutes or the seats are released. Retrying with the same `Idempotency-Key` returns the same booking (header `Idempotent-Replayed: true`).",
+        description: "Creates a **pending** booking. Pay with `/api/bookings/{id}/payment` (or `/confirm` if free) within 10 minutes or the seats are released. Retrying with the same `Idempotency-Key` returns the same booking (header `Idempotent-Replayed: true`).",
         parameters: [id, { name: "Idempotency-Key", in: "header", required: true, schema: { type: "string", pattern: "^[A-Za-z0-9_-]{8,100}$" }, description: "A fresh random value (e.g. a UUID) per booking attempt" }],
         requestBody: { required: true, content: json({ type: "object", required: ["seat_numbers"], properties: {
           seat_numbers: { type: "array", items: { type: "integer" }, minItems: 1, maxItems: 10, uniqueItems: true, example: [12, 13] },
@@ -184,8 +185,51 @@ export const openapi = {
     },
     "/api/bookings/{id}/confirm": {
       post: {
-        tags: ["Bookings"], summary: "Pay for a hold (pending → confirmed); sends a confirmation email", security: auth, parameters: [id],
-        responses: { 200: ok("Confirmed (paying twice is harmless)", ref("Booking")), 404: err("Not your booking"), 409: err("HOLD_EXPIRED or ALREADY_CANCELLED") },
+        tags: ["Bookings"], summary: "Confirm a FREE hold (pending → confirmed); sends a confirmation email", security: auth, parameters: [id],
+        responses: { 200: ok("Confirmed (confirming twice is harmless)", ref("Booking")), 402: err("PAYMENT_REQUIRED: the booking costs money"), 404: err("Not your booking"), 409: err("HOLD_EXPIRED or ALREADY_CANCELLED") },
+      },
+    },
+    "/api/bookings/{id}/payment": {
+      post: {
+        tags: ["Payments"], summary: "Start paying: create (or reuse) the gateway order for this booking", security: auth, parameters: [id],
+        description: "The amount comes from the database, never from the browser. With `provider: razorpay`, open Razorpay Checkout with `key_id` + `order_id`; with `provider: mock`, pay with `/api/mock-gateway/pay`.",
+        responses: {
+          201: ok("Order", { type: "object", properties: { provider: { type: "string", enum: ["mock", "razorpay"] }, key_id: { type: "string" }, order_id: { type: "string" }, amount_paise: { type: "integer", example: 99900 }, currency: { type: "string", example: "INR" } } }),
+          400: err("NO_PAYMENT_NEEDED (free booking)"), 404: err("Not your booking"), 409: err("ALREADY_PAID, HOLD_EXPIRED or ALREADY_CANCELLED"), 502: err("PAYMENT_GATEWAY_ERROR"),
+        },
+      },
+    },
+    "/api/bookings/{id}/payment/verify": {
+      post: {
+        tags: ["Payments"], summary: "Finish paying: check the gateway's signature and confirm the booking", security: auth, parameters: [id],
+        description: "Safe to retry. A second payment for the same booking, or one that arrives after the hold expired or the booking was cancelled, is refunded automatically.",
+        requestBody: { required: true, content: json({ type: "object", required: ["order_id", "payment_id", "signature"], properties: {
+          order_id: { type: "string" }, payment_id: { type: "string" }, signature: { type: "string", description: "HMAC-SHA256 hex of order_id|payment_id" },
+        } }) },
+        responses: {
+          200: ok("Confirmed", ref("Booking")), 400: err("INVALID_SIGNATURE"), 404: err("Not your booking / order"),
+          409: err("HOLD_EXPIRED or ALREADY_CANCELLED; details.refunded = true"),
+        },
+      },
+    },
+    "/api/mock-gateway/pay": {
+      post: {
+        tags: ["Payments"], summary: "Test gateway's card page (only when Razorpay keys are not set)", security: auth,
+        description: "Test cards: `4111 1111 1111 1111` succeeds, `4000 0000 0000 0002` is declined. Any future expiry, any 3-digit CVC. Card data is never stored.",
+        requestBody: { required: true, content: json({ type: "object", required: ["order_id", "card_number", "expiry", "cvc"], properties: {
+          order_id: { type: "string" }, card_number: { type: "string", example: "4111 1111 1111 1111" }, expiry: { type: "string", example: "12/30" }, cvc: { type: "string", example: "123" },
+        } }) },
+        responses: {
+          200: ok("Paid: pass this to /verify", { type: "object", properties: { order_id: { type: "string" }, payment_id: { type: "string" }, signature: { type: "string" } } }),
+          400: err("Invalid card details"), 402: err("CARD_DECLINED"), 404: err("Order not found"), 409: err("ORDER_ALREADY_PAID"),
+        },
+      },
+    },
+    "/api/payments/razorpay/webhook": {
+      post: {
+        tags: ["Payments"], summary: "Razorpay → server: payment.captured (signed with X-Razorpay-Signature)",
+        description: "Confirms the booking even if the buyer closed the tab before /verify. Set the webhook secret as RAZORPAY_WEBHOOK_SECRET.",
+        responses: { 200: { description: "Processed" }, 400: err("INVALID_SIGNATURE") },
       },
     },
     "/api/bookings/{id}/cancel": {
