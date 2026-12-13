@@ -7,7 +7,10 @@ export const pool = mysql.createPool({
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
-  connectionLimit: 10,
+  // Level 13 load test: 10 → 25 connections took bookings from 1,481 to 2,340 per second, because
+  // each booking keeps a connection for its whole transaction. MySQL allows 151 connections in
+  // total by default, so with several servers keep (servers × pool size) below that.
+  connectionLimit: Number(process.env.DB_POOL_SIZE) || 20,
   dateStrings: true, // return DATETIME as "2027-01-10 11:00:00", not a JS Date in the server's timezone
   // MySQL 8.4 password auth needs the server's key. Fetching it without TLS is only safe
   // on your own machine, so allow it for localhost only; production must use `ssl`.

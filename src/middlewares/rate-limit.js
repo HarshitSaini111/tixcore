@@ -20,8 +20,10 @@ const limiter = ({ windowMs, limit, key, message, ...rest }) =>
 const ip = (req) => ipKeyGenerator(req.ip); // groups an IPv6 /56 together, so one user can't rotate addresses
 
 // Everything under /api: stops one client from flooding the server.
+// API_RATE_LIMIT exists only so the load test (one machine sending thousands of requests) can
+// raise it on its own private server; leave it unset everywhere else.
 export const apiLimiter = limiter({
-  windowMs: 60_000, limit: 300,
+  windowMs: 60_000, limit: Number(process.env.API_RATE_LIMIT) || 300,
   message: "Too many requests; slow down and try again in a minute",
 });
 

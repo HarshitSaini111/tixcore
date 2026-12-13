@@ -18,6 +18,7 @@ npm run db               # starts MySQL (port 3307), Redis (cache, 6379) and Mai
 npm run db:reset         # wipes the dev database and rebuilds it from db/schema.sql
 npm run dev              # API on http://localhost:4000, restarts on file save
 npm test                 # resets the separate tixcore_test database, then runs the tests
+npm run loadtest         # load test on its own server + the test database (dev data untouched)
 ```
 
 ## API
@@ -102,6 +103,29 @@ Errors always look the same, so a frontend can handle them in one place:
 `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `ROUTE_NOT_FOUND`, `CONFLICT`, `PAYLOAD_TOO_LARGE`, `INTERNAL_ERROR`.
 `message` is for humans and may change.
 
+## Load test
+
+`npm run loadtest` fills the test database (50,000 events, 2,000 users, events with 5,000 and
+100,000 seats), starts its own server on port 4100, and runs each scenario for 10 s with 50
+connections using [autocannon](https://github.com/mcollina/autocannon). Afterwards it checks that
+no seat is held by two bookings. Results on a MacBook, everything local:
+
+| Scenario | req/s | p50 | p99 | Result |
+|---|---:|---:|---:|---|
+| Search (cached) | 12,341 | 3 ms | 6 ms | all 200 |
+| Search (no cache) | 118 | 413 ms | 540 ms | all 200 |
+| Event detail (cached) | 16,924 | 2 ms | 5 ms | all 200 |
+| Event detail (no cache) | 12,464 | 3 ms | 6 ms | all 200 |
+| Book seats, everyone wants the same 5,000 | 3,361 | 14 ms | 27 ms | 2,342 booked, 34,625 refused (409) |
+| Book seats, no conflicts | 2,061 | 23 ms | 41 ms | 22,582 booked, 90 hit the per-user limit (429) |
+
+**0 errors, 0 server errors, 0 seats double-booked.** What it taught us:
+- The **search cache is worth it** (~100× under load): `LIKE '%…%'` can't use an index and scans every event.
+- The **event-detail cache barely matters** (+35%): a primary-key lookup is already fast.
+- **Bookings were limited by the DB pool**, not by MySQL: going from 10 to 25 connections took
+  uncontended bookings from 1,481 to 2,340/s, because each booking keeps a connection for its
+  whole transaction. The pool is now 20 (`DB_POOL_SIZE`).
+
 ## Project structure
 
 ```
@@ -139,7 +163,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 10:** Booking confirmation emails sent asynchronously
 - [x] **Level 11:** Rate limiting and security headers
 - [x] **Level 12:** Caching popular events
-- [ ] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
+- [x] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
 - [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs
 
 ## Engineering decisions
