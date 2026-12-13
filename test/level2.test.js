@@ -33,8 +33,9 @@ test("seat map marks booked and free seats", async () => {
 test("my bookings come with their event and seat numbers", async () => {
   const { status, body } = await get("/me/bookings", priya);
   assert.equal(status, 200);
+  // Other test files book as Priya in parallel, so only look at the seeded events (ids 1-3).
   assert.deepEqual(
-    body.data.map((b) => [b.status, b.event.title, b.seat_numbers]),
+    body.data.filter((b) => b.event.id <= 3).map((b) => [b.status, b.event.title, b.seat_numbers]),
     [
       ["confirmed", "Standup Night", [10]],
       ["cancelled", "Arijit Singh Live", [3]],
