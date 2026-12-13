@@ -20,6 +20,9 @@ export const updateEvent = {
   total_seats: forbidden("can't be changed after the event is created"),
 };
 
+// POST /api/events/:id/check-in
+export const checkIn = { code: string({ max: 60 }) };
+
 // GET /api/events?q=&city=&from=&to=&min_price=&max_price=&sort=&page=&limit=
 export const SORTS = ["starts_at", "-starts_at", "price", "-price"]; // "-" = descending
 export const listEvents = {

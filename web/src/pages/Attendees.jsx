@@ -12,7 +12,7 @@ const cell = (v) => {
 };
 
 function downloadCsv(event, rows) {
-  const lines = [["Booking", "Name", "Email", "Seats", "Amount", "Booked at"], ...rows.map((a) => [a.booking_id, a.name, a.email, a.seat_numbers.join(" "), a.total_amount, a.created_at])];
+  const lines = [["Booking", "Name", "Email", "Seats", "Amount", "Booked at", "Checked in at"], ...rows.map((a) => [a.booking_id, a.name, a.email, a.seat_numbers.join(" "), a.total_amount, a.created_at, a.checked_in_at ?? ""])];
   const blob = new Blob([lines.map((l) => l.map(cell).join(",")).join("\n")], { type: "text/csv" });
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `attendees-event-${event.id}.csv` });
   link.click();
@@ -41,16 +41,18 @@ export default function Attendees() {
   if (error) return <Page className="max-w-3xl"><Empty title="Can't show attendees">{error}</Empty></Page>;
   if (!rows) return <div className="pt-40"><Spinner /></div>;
   const seats = rows.reduce((n, a) => n + a.seat_numbers.length, 0);
+  const inside = rows.filter((a) => a.checked_in_at).length;
 
   return (
     <Page className="max-w-5xl">
       <Button to="/organizer" variant="ghost" className="mb-8 px-4 py-2 text-xs">← Dashboard</Button>
       <p className="text-xs font-semibold uppercase tracking-[0.15em] text-amber">{formatDate(event.starts_at)} · {formatTime(event.starts_at)}</p>
       <h1 className="mt-2 font-display text-6xl uppercase leading-[0.9] sm:text-7xl">{event.title}</h1>
-      <p className="mt-3 text-mute">{rows.length} bookings · {seats} of {event.total_seats} seats</p>
+      <p className="mt-3 text-mute">{rows.length} bookings · {seats} of {event.total_seats} seats · <span className="text-mint">{inside} checked in</span></p>
 
       <div className="mt-10 flex flex-col gap-3 sm:flex-row">
         <input className={inputCls} placeholder="Search name, email or booking #" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search attendees" />
+        <Button to={`/organizer/events/${id}/check-in`} variant="ghost" className="shrink-0">Check-in</Button>
         <Button variant="ghost" className="shrink-0" disabled={!rows.length} onClick={() => downloadCsv(event, rows)}>Download CSV</Button>
       </div>
 
@@ -64,6 +66,7 @@ export default function Attendees() {
                 <th className="px-5 py-4 font-semibold">Booking</th>
                 <th className="px-5 py-4 font-semibold">Attendee</th>
                 <th className="px-5 py-4 font-semibold">Seats</th>
+                <th className="px-5 py-4 font-semibold">Door</th>
                 <th className="px-5 py-4 text-right font-semibold">Paid</th>
               </tr>
             </thead>
@@ -76,6 +79,7 @@ export default function Attendees() {
                     <p className="text-xs text-mute">{a.email}</p>
                   </td>
                   <td className="px-5 py-4 font-display text-lg">{a.seat_numbers.join(" · ")}</td>
+                  <td className="px-5 py-4">{a.checked_in_at ? <span className="text-mint">✓ {a.checked_in_at.slice(11, 16)}</span> : <span className="text-mute">—</span>}</td>
                   <td className="px-5 py-4 text-right">{Number(a.total_amount) ? rupees(a.total_amount) : "Free"}</td>
                 </tr>
               ))}

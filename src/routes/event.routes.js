@@ -2,7 +2,7 @@ import { Router } from "express";
 import * as events from "../controllers/event.controller.js";
 import { requireAuth, requireRole } from "../middlewares/auth.js";
 import { validateBody, validateQuery } from "../middlewares/validate.js";
-import { createEvent, updateEvent, listEvents } from "../schemas/event.schema.js";
+import { createEvent, updateEvent, listEvents, checkIn } from "../schemas/event.schema.js";
 import { posterUpload } from "../middlewares/upload.js";
 import * as bookings from "../controllers/booking.controller.js";
 import { createBooking } from "../schemas/booking.schema.js";
@@ -22,6 +22,7 @@ router.post("/", organizer, validateBody(createEvent), events.create); //      P
 router.patch("/:id", organizer, validateBody(updateEvent), events.update); //  PATCH /api/events/1
 router.delete("/:id", organizer, events.remove); // DELETE /api/events/1
 router.get("/:id/attendees", organizer, events.attendees); //   GET /api/events/1/attendees (owner only)
+router.post("/:id/check-in", organizer, validateBody(checkIn), events.checkIn); // POST /api/events/1/check-in { code }
 router.put("/:id/poster", organizer, posterUpload, events.uploadPoster); // PUT /api/events/1/poster (multipart)
 
 // Any logged-in user can book seats.

@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   status        ENUM('pending', 'confirmed', 'cancelled', 'expired') NOT NULL DEFAULT 'pending',
   -- Level 9: when a pending hold stops counting. Set by MySQL's own clock (NOW() + 10 min), compared with NOW().
   hold_expires_at  DATETIME  NULL,
+  -- When the ticket was scanned at the door. Set once; a second scan is refused.
+  checked_in_at    DATETIME  NULL,
   -- What the user actually paid, frozen at booking time: a later price change must not rewrite history.
   total_amount  DECIMAL(10,2) NOT NULL,
   -- Level 8: the client's Idempotency-Key and a fingerprint of what was asked for.

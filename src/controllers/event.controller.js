@@ -1,5 +1,6 @@
 import * as Event from "../models/event.model.js";
 import * as Organizer from "../models/organizer.model.js";
+import * as CheckIn from "../models/checkin.model.js";
 import { AppError } from "../middlewares/error.js";
 import { parseId } from "../middlewares/validate.js";
 import { detectImage, savePoster, deletePoster } from "../middlewares/upload.js";
@@ -72,6 +73,12 @@ export async function remove(req, res) {
 export async function attendees(req, res) {
   const event = await findOwnEvent(req);
   res.json({ data: await Organizer.attendees(event.id) });
+}
+
+// POST /api/events/:id/check-in { code }: scan a ticket at the door (the event's organizer only).
+export async function checkIn(req, res) {
+  const event = await findOwnEvent(req);
+  res.json({ data: await CheckIn.checkIn(event.id, req.body.code) });
 }
 
 // PUT /api/events/:id/poster with multipart field "poster". Uploading again replaces the old one.

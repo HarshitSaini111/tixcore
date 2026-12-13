@@ -22,6 +22,9 @@ export default function Ticket({ booking, link = true }) {
             {booking.payment_status === "paid" ? "Paid" : "Refunded"}
           </span>
         )}
+        {booking.checked_in_at && (
+          <span className="ml-2 inline-block rounded-full border border-violet/40 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-violet">Checked in</span>
+        )}
         <h3 className="mt-4 font-display text-3xl uppercase leading-none tracking-wide">{booking.event.title}</h3>
         <p className="mt-2 text-sm text-mute">
           {formatDate(booking.event.starts_at)} · {formatTime(booking.event.starts_at)}

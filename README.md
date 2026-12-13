@@ -236,6 +236,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
 - [x] **Extra:** Payments (Razorpay + mock gateway, signature checks, automatic refunds)
 - [x] **Extra:** Organizer dashboard (sales per event, edit events, attendee list with CSV export)
+- [x] **Extra:** QR tickets (HMAC-signed codes) and door check-in that admits each ticket once
 - [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs (Docker, CI, Swagger and a React website done; deploy next)
 
 ## Engineering decisions

@@ -8,6 +8,7 @@ import { Page, Button, Spinner, Empty } from "../components/ui.jsx";
 import Countdown from "../components/Countdown.jsx";
 import Ticket from "../components/Ticket.jsx";
 import Checkout from "../components/Checkout.jsx";
+import TicketQR from "../components/TicketQR.jsx";
 
 export default function Booking() {
   const { id } = useParams();
@@ -92,12 +93,13 @@ export default function Booking() {
             You're <span className="font-serif italic normal-case text-stage">in</span>.
           </h1>
           <p className="mt-4 text-center text-mute">A confirmation email is on its way (open Mailpit at localhost:8025 to see it).</p>
-          <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25, duration: 0.6 }} className="mt-10">
+          <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25, duration: 0.6 }} className="mt-10 space-y-10">
+            <TicketQR code={booking.ticket_code} used={!!booking.checked_in_at} />
             <Ticket booking={booking} link={false} />
           </motion.div>
           <div className="mt-8 flex justify-center gap-3">
             <Button to="/me" variant="ghost">All my tickets</Button>
-            <Button variant="danger" disabled={!!busy} onClick={() => act("cancel")}>{booking.payment_status === "paid" ? "Cancel & refund" : "Cancel booking"}</Button>
+            <Button variant="danger" disabled={!!busy || !!booking.checked_in_at} onClick={() => act("cancel")}>{booking.payment_status === "paid" ? "Cancel & refund" : "Cancel booking"}</Button>
           </div>
         </>
       ) : (

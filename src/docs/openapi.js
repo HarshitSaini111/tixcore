@@ -69,6 +69,8 @@ export const openapi = {
           hold_seconds_left: { type: "integer", nullable: true, description: "Seconds left to pay a pending hold" },
           total_amount: { type: "string", example: "2998.00" }, created_at: { type: "string" },
           payment_status: { type: "string", enum: ["paid", "refunded"], nullable: true },
+          ticket_code: { type: "string", nullable: true, example: "TIX-6-1d97240645cac0cad1570bba", description: "Signed code for the QR ticket (confirmed bookings only)" },
+          checked_in_at: { type: "string", nullable: true, description: "When the ticket was scanned at the door" },
           event: { type: "object", properties: { id: { type: "integer" }, title: { type: "string" }, venue: { type: "string" }, city: { type: "string" }, starts_at: { type: "string" } } },
           seat_numbers: { type: "array", items: { type: "integer" } },
         },
@@ -180,6 +182,17 @@ export const openapi = {
             seat_numbers: { type: "array", items: { type: "integer" } }, total_amount: { type: "string" }, created_at: { type: "string" },
           } } }),
           401: err("Login required"), 403: err("Not your event"), 404: err("Event not found"),
+        },
+      },
+    },
+    "/api/events/{id}/check-in": {
+      post: {
+        tags: ["Events"], summary: "Scan a ticket at the door (the event's organizer only). Each ticket gets in once.", security: auth, parameters: [id],
+        requestBody: { required: true, content: json({ type: "object", required: ["code"], properties: { code: { type: "string", example: "TIX-6-1d97240645cac0cad1570bba" } } }) },
+        responses: {
+          200: ok("Admitted", { type: "object", properties: { booking_id: { type: "integer" }, name: { type: "string" }, seat_numbers: { type: "array", items: { type: "integer" } }, checked_in_at: { type: "string" } } }),
+          400: err("INVALID_TICKET (forged or mistyped)"), 403: err("Not your event"),
+          409: err("ALREADY_CHECKED_IN (details: who and seats), WRONG_EVENT or TICKET_NOT_VALID (cancelled)"),
         },
       },
     },

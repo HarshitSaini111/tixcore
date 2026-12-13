@@ -98,6 +98,7 @@ export default function Organizer() {
                   </div>
                   <div className="flex gap-2 sm:flex-col">
                     <Button to={`/organizer/events/${e.id}/attendees`} variant="ghost" className="px-4 py-2 text-xs">Attendees ({e.bookings})</Button>
+                    {!past && <Button to={`/organizer/events/${e.id}/check-in`} variant="ghost" className="px-4 py-2 text-xs">Check-in</Button>}
                     {!past && <Button to={`/organizer/events/${e.id}/edit`} variant="ghost" className="px-4 py-2 text-xs">Edit</Button>}
                   </div>
                 </li>

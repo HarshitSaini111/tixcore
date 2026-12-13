@@ -3,6 +3,7 @@ import { pool, transaction } from "../config/db.js";
 import { AppError } from "../middlewares/error.js";
 import { enqueueBookingConfirmed } from "./email.model.js";
 import { refundCaptured } from "./payment.model.js";
+import { ticketCode } from "./checkin.model.js";
 
 // How long seats stay held while the user pays.
 export const HOLD_MINUTES = Number(process.env.HOLD_MINUTES ?? 10);
@@ -24,7 +25,7 @@ async function select(where, params) {
             IF(b.status = 'pending' AND b.hold_expires_at <= NOW(), 'expired', b.status) AS status,
             IF(b.status = 'pending', GREATEST(TIMESTAMPDIFF(SECOND, NOW(), b.hold_expires_at), 0), NULL)
               AS hold_seconds_left,
-            b.total_amount, b.created_at,
+            b.total_amount, b.created_at, b.checked_in_at,
             -- 'paid' if a payment is captured, 'refunded' if it was paid back, NULL if never paid
             (SELECT IF(SUM(p.status = 'captured') > 0, 'paid', IF(COUNT(*) > 0, 'refunded', NULL))
              FROM payment_orders o JOIN payments p ON p.order_id = o.order_id
@@ -45,6 +46,8 @@ async function select(where, params) {
     ...booking,
     event: { id: event_id, title: event_title, venue, city, starts_at },
     seat_numbers: seat_numbers.split(",").map(Number),
+    // Only for paid/confirmed bookings, and only ever sent to the booking's owner (all readers here are).
+    ticket_code: booking.status === "confirmed" ? ticketCode(booking.id) : null,
   }));
 }
 
@@ -217,12 +220,14 @@ export async function confirm({ bookingId, userId }) {
 export async function cancel({ bookingId, userId }) {
   const booking = await findOwn(bookingId, userId);
   if (hasStarted(booking.event.starts_at)) throw new AppError(400, "This event has already started", undefined, "EVENT_STARTED");
+  if (booking.checked_in_at) throw new AppError(409, "This ticket was already used at the door", undefined, "ALREADY_CHECKED_IN");
 
   const cancelled = await transaction(async (conn) => {
     // Payment first, booking second: the same lock order as paying, so the two can't deadlock.
     await conn.query("SELECT id FROM payment_orders WHERE booking_id = ? FOR UPDATE", [bookingId]);
     const [result] = await conn.query(
-      `UPDATE bookings b SET b.status = 'cancelled' WHERE b.id = ? AND b.user_id = ? AND ${HOLDS_SEATS}`,
+      `UPDATE bookings b SET b.status = 'cancelled'
+       WHERE b.id = ? AND b.user_id = ? AND b.checked_in_at IS NULL AND ${HOLDS_SEATS}`,
       [bookingId, userId]
     );
     if (result.affectedRows === 0) return false;

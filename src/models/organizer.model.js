@@ -33,7 +33,7 @@ export async function eventsWithSales(organizerId) {
 // cancellations aren't attendees. Contains names and emails, so the route checks ownership first.
 export async function attendees(eventId) {
   const [rows] = await pool.query(
-    `SELECT b.id AS booking_id, u.name, u.email, b.total_amount, b.created_at,
+    `SELECT b.id AS booking_id, u.name, u.email, b.total_amount, b.created_at, b.checked_in_at,
             GROUP_CONCAT(s.seat_number ORDER BY s.seat_number) AS seat_numbers
      FROM bookings b
      JOIN users u          ON u.id = b.user_id
