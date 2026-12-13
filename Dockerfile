@@ -1,5 +1,14 @@
-# Production image for the TixCore API.
-# Debian "slim" rather than Alpine: bcrypt ships ready-made binaries for it, so no compiler is needed.
+# Production image for TixCore: the API plus the website it serves.
+
+# Stage 1: build the website. Its build tools (Vite, Tailwind…) stay in this stage only.
+FROM node:24-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+RUN npm run build
+
+# Stage 2: the server. Debian "slim" rather than Alpine: bcrypt ships ready-made binaries for it.
 FROM node:24-slim
 
 ENV NODE_ENV=production
@@ -10,6 +19,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY src ./src
+COPY --from=web /web/dist ./web/dist
 
 # Run as the unprivileged "node" user, not root: a bug in the app can't take over the container.
 RUN mkdir -p uploads && chown node:node uploads

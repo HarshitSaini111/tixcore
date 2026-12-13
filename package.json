@@ -1,7 +1,7 @@
 {
   "name": "tixcore",
   "version": "1.0.0",
-  "description": "TixCore — ticket booking backend, built level by level to learn backend engineering",
+  "description": "TixCore \u2014 ticket booking backend, built level by level to learn backend engineering",
   "main": "src/server.js",
   "directories": {
     "test": "test"
@@ -15,7 +15,9 @@
     "db:reset": "docker compose down -v && docker compose up -d --wait",
     "loadtest": "DB_NAME=tixcore_test node --env-file=.env scripts/load-test.js",
     "docker:up": "docker compose --profile app up -d --build --wait",
-    "docker:down": "docker compose --profile app down"
+    "docker:down": "docker compose --profile app down",
+    "web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build"
   },
   "keywords": [],
   "author": "",

@@ -1,5 +1,7 @@
 # Keep the image small and free of secrets: never copy .env, git history or local uploads.
 node_modules
+web/node_modules
+web/dist
 .env
 .git
 .github

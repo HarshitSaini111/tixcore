@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import express from "express";
 import helmet from "helmet";
 import swaggerUi from "swagger-ui-express";
@@ -51,6 +53,18 @@ app.use("/api/events", eventRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/me", userRoutes);
 app.use("/api/bookings", bookingRoutes);
+
+// The website (web/, built with `npm run build:web`). Served by this same server, so the browser
+// talks to one origin and the API never has to allow other sites (no CORS).
+const WEB_DIST = path.resolve(process.env.WEB_DIST ?? "web/dist");
+if (existsSync(WEB_DIST)) {
+  // File names under /assets contain a content hash, so they can be cached forever.
+  app.use("/assets", express.static(path.join(WEB_DIST, "assets"), { immutable: true, maxAge: "1y", index: false }));
+  app.use(express.static(WEB_DIST, { index: false }));
+  // Every other page (/events/3, /me…) is the single-page app; React Router picks the screen.
+  // /api, /uploads and /docs keep their own answers, including JSON 404s.
+  app.get(/^\/(?!api(\/|$)|uploads\/|docs).*/, (req, res) => res.sendFile(path.join(WEB_DIST, "index.html")));
+}
 
 app.use(notFound);
 app.use(errorHandler);

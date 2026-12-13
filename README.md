@@ -8,6 +8,7 @@ A ticket-booking backend (think BookMyShow) built to answer one hard question:
 Built level by level, each level adding one backend concept on top of the last.
 
 **Stack:** Node.js · Express 5 · MySQL 8.4 · Redis · Docker · GitHub Actions · JWT · bcrypt · multer · nodemailer · helmet · Swagger
+**Website:** React 19 · Vite · Tailwind CSS 4 · Motion · React Router
 
 ## Run it
 
@@ -22,6 +23,9 @@ npm run dev              # API on http://localhost:4000, restarts on file save
 npm test                 # resets the separate tixcore_test database, then runs the tests
 npm run loadtest         # load test on its own server + the test database (dev data untouched)
 npm run docker:up        # the API itself in Docker too (production image) on http://localhost:4001
+
+npm --prefix web install # once: the website's packages
+npm run web              # website on http://localhost:5180 (talks to the API on 4000)
 ```
 
 **API docs (Swagger UI):** http://localhost:4000/docs. Log in, click *Authorize*, try any endpoint.
@@ -45,6 +49,25 @@ a MySQL 8 database (load `db/schema.sql` once) and a Redis. Set these environmen
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs every test against real MySQL, Redis
 and Mailpit, and builds the Docker image, on every push and pull request.
+
+## Website
+
+A dark, motion-heavy front end in [`web/`](web): live seat map, 10-minute hold countdown, ticket
+stubs, organizer tools. Demo logins are one click on the sign-in page.
+
+| Page | What it does |
+|---|---|
+| `/` | Hero with an animated "filling venue", upcoming events, load-test numbers |
+| `/events` | Search, city filter, sort, pagination (filters live in the URL) |
+| `/events/:id` | Banner, live seat map (refreshes every 5 s), pick up to 10 seats, hold them |
+| `/bookings/:id` | Countdown ring, pay or release; confirmed ticket |
+| `/me` | Your tickets: awaiting payment, confirmed, cancelled/expired |
+| `/organizer` | Create an event with a poster (owners also get poster upload/delete on the event page) |
+
+In development Vite forwards `/api` to Express; in production Express serves the built site
+(`npm run build:web`, done inside the Docker image). Either way the browser sees one origin, so the
+API needs no CORS at all. The JWT is kept in `localStorage`; React escapes everything it renders
+and the CSP blocks inline scripts, which limits what an XSS could do.
 
 ## API
 
@@ -174,6 +197,7 @@ scripts/              reset-test-db.js (rebuilds tixcore_test before every test 
 Dockerfile            production image
 .github/workflows/    CI: tests + Docker build on every push
 test/                 tests (node:test, no extra libraries)
+web/                  the website (React + Vite): pages/, components/, lib/ (API client, auth)
 uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 ```
 
@@ -192,7 +216,7 @@ uploads/              uploaded posters (git-ignored; tests use .test-uploads/)
 - [x] **Level 11:** Rate limiting and security headers
 - [x] **Level 12:** Caching popular events
 - [x] **Level 13:** Concurrency load test: 50 users, 1 seat, exactly 1 booking
-- [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs (Docker, CI and Swagger done; deploy next)
+- [ ] **Level 14:** Dockerised app, GitHub Actions CI, live deploy, Swagger docs (Docker, CI, Swagger and a React website done; deploy next)
 
 ## Engineering decisions
 
