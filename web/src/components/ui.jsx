@@ -78,3 +78,15 @@ export function Empty({ title, children }) {
     </div>
   );
 }
+
+// Grey placeholder in the shape of the content that's loading, so the page doesn't jump when it arrives.
+export const Skeleton = ({ className = "" }) => <div className={`animate-pulse rounded-2xl bg-white/[0.06] ${className}`} aria-hidden="true" />;
+
+// The same shapes for whole lists (role=status so screen readers hear "Loading").
+export function SkeletonList({ count = 3, className = "", item }) {
+  return (
+    <div role="status" aria-label="Loading" className={className}>
+      {Array.from({ length: count }, (_, i) => <Skeleton key={i} className={item} />)}
+    </div>
+  );
+}

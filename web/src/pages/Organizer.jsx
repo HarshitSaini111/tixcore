@@ -3,8 +3,9 @@ import { Link } from "react-router";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/auth.jsx";
 import { formatDate, formatTime, rupees, toDate } from "../lib/format.js";
-import { Page, Button, Empty, Reveal, Spinner } from "../components/ui.jsx";
+import { Page, Button, Empty, Reveal, SkeletonList } from "../components/ui.jsx";
 import EventArt from "../components/EventArt.jsx";
+import { useTitle } from "../lib/title.js";
 
 function Stat({ label, value, accent }) {
   return (
@@ -34,6 +35,7 @@ function SalesBar({ sold, held, total }) {
 
 // /organizer: the organizer's events with sales, and links to edit them or see attendees.
 export default function Organizer() {
+  useTitle("Dashboard");
   const { user } = useAuth();
   const [events, setEvents] = useState(null);
   const [error, setError] = useState("");
@@ -47,7 +49,15 @@ export default function Organizer() {
     return <Page className="max-w-3xl"><Empty title="Organizers only">Create an organizer account to host events.</Empty></Page>;
   }
   if (error) return <Page className="max-w-3xl"><Empty title="Couldn't load your events">{error}</Empty></Page>;
-  if (!events) return <div className="pt-40"><Spinner /></div>;
+  if (!events) {
+    return (
+      <Page>
+        <h1 className="font-display text-7xl uppercase leading-[0.85] sm:text-8xl">Your <span className="font-serif italic normal-case text-stage">stage</span></h1>
+        <SkeletonList count={3} className="mt-10 grid gap-4 sm:grid-cols-3" item="h-32 rounded-[24px]" />
+        <SkeletonList count={3} className="mt-12 space-y-4" item="h-36 rounded-[28px]" />
+      </Page>
+    );
+  }
 
   const totals = events.reduce(
     (t, e) => ({ revenue: t.revenue + Number(e.revenue), sold: t.sold + e.sold, upcoming: t.upcoming + (toDate(e.starts_at) > new Date()) }),

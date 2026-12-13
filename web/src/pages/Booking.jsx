@@ -3,16 +3,20 @@ import { useParams } from "react-router";
 import { motion } from "motion/react";
 import { api } from "../lib/api.js";
 import { useToast } from "../lib/toast.jsx";
+import { useConfirm } from "../lib/confirm.jsx";
 import { rupees } from "../lib/format.js";
 import { Page, Button, Spinner, Empty } from "../components/ui.jsx";
 import Countdown from "../components/Countdown.jsx";
 import Ticket from "../components/Ticket.jsx";
 import Checkout from "../components/Checkout.jsx";
 import TicketQR from "../components/TicketQR.jsx";
+import { useTitle } from "../lib/title.js";
 
 export default function Booking() {
+  useTitle("Your booking");
   const { id } = useParams();
   const toast = useToast();
+  const confirm = useConfirm();
   const [booking, setBooking] = useState(undefined);
   const [busy, setBusy] = useState(null);
   const [paying, setPaying] = useState(false);
@@ -27,6 +31,18 @@ export default function Booking() {
   }, [load]);
 
   async function act(action) {
+    if (action === "cancel") {
+      const paid = booking.payment_status === "paid";
+      const ok = await confirm({
+        title: booking.status === "pending" ? "Release seats?" : "Cancel booking?",
+        body: paid
+          ? `Seats ${booking.seat_numbers.join(", ")} go back on sale and ${rupees(booking.total_amount)} is refunded to your card.`
+          : `Seats ${booking.seat_numbers.join(", ")} go back on sale for everyone.`,
+        action: paid ? "Cancel & refund" : booking.status === "pending" ? "Release seats" : "Cancel booking",
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setBusy(action);
     try {
       const { data } = await api(`/bookings/${id}/${action}`, { method: "POST" });

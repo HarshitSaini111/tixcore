@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { api } from "../lib/api.js";
 import { useToast } from "../lib/toast.jsx";
 import { Button, Field, inputCls } from "../components/ui.jsx";
+import { useTitle } from "../lib/title.js";
 
 function Card({ title, children }) {
   return (
@@ -23,6 +24,7 @@ function Card({ title, children }) {
 
 // /forgot-password: ask for a reset link. The answer is the same for every email (see the API).
 export function ForgotPassword() {
+  useTitle("Forgot password");
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
@@ -72,6 +74,7 @@ export function ForgotPassword() {
 
 // /reset-password#token=…: the token is in the # part, which browsers never send to a server.
 export function ResetPassword() {
+  useTitle("Reset password");
   const token = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
   const navigate = useNavigate();
   const toast = useToast();

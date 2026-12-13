@@ -4,10 +4,12 @@ import { AnimatePresence, motion } from "motion/react";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/auth.jsx";
 import { useToast } from "../lib/toast.jsx";
+import { useConfirm } from "../lib/confirm.jsx";
 import { formatDate, formatTime, rupees } from "../lib/format.js";
 import { Button, Spinner, Empty } from "../components/ui.jsx";
 import EventArt from "../components/EventArt.jsx";
 import SeatMap from "../components/SeatMap.jsx";
+import { useTitle } from "../lib/title.js";
 
 const MAX_SEATS = 10; // the API allows at most 10 seats per booking
 
@@ -15,9 +17,11 @@ export default function EventDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const location = useLocation();
   const [event, setEvent] = useState(null);
+  useTitle(event?.title);
   const [seats, setSeats] = useState(null);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(new Set());
@@ -99,7 +103,13 @@ export default function EventDetail() {
   }
 
   async function remove() {
-    if (!window.confirm(`Delete "${event.title}"? This can't be undone.`)) return;
+    const ok = await confirm({
+      title: "Delete event?",
+      body: `"${event.title}" and its seat map will be removed for good. Events that already have bookings can't be deleted.`,
+      action: "Delete event",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api(`/events/${id}`, { method: "DELETE" });
       toast("Event deleted", "success");

@@ -1,12 +1,15 @@
-import { Outlet, ScrollRestoration, Navigate, useLocation } from "react-router";
+import { Outlet, ScrollRestoration, Navigate, useLocation, useNavigation } from "react-router";
 import Nav from "./components/Nav.jsx";
 import Footer from "./components/Footer.jsx";
 import { Spinner } from "./components/ui.jsx";
 import { useAuth } from "./lib/auth.jsx";
 
 export function Layout() {
+  // While the next page's code downloads, the current page stays and a thin bar shows progress.
+  const loading = useNavigation().state === "loading";
   return (
     <div className="grain flex min-h-screen flex-col">
+      <div className={`stage-gradient fixed inset-x-0 top-0 z-[80] h-0.5 origin-left transition-transform duration-700 ${loading ? "scale-x-75" : "scale-x-0"}`} aria-hidden="true" />
       <Nav />
       <div className="flex-1"><Outlet /></div>
       <Footer />

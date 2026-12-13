@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { api } from "../lib/api.js";
 import { formatDate, formatTime, rupees } from "../lib/format.js";
 import { Page, Button, Empty, Spinner, inputCls } from "../components/ui.jsx";
+import { useTitle } from "../lib/title.js";
 
 // A spreadsheet cell can start with = + - @ and run as a formula ("CSV injection"); a leading '
 // makes Excel/Sheets show it as plain text. Quotes are doubled so commas and quotes stay inside the cell.
@@ -23,6 +24,7 @@ function downloadCsv(event, rows) {
 export default function Attendees() {
   const { id } = useParams();
   const [event, setEvent] = useState(null);
+  useTitle(event && `Attendees · ${event.title}`);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");

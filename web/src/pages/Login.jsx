@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { useAuth } from "../lib/auth.jsx";
 import { useToast } from "../lib/toast.jsx";
 import { Button, Field, inputCls } from "../components/ui.jsx";
+import { useTitle } from "../lib/title.js";
 
 // Seeded demo accounts (db/schema.sql), so anyone trying the project can get in with one click.
 const DEMO = [
@@ -12,6 +13,7 @@ const DEMO = [
 ];
 
 export default function Login() {
+  useTitle("Sign in");
   const { login, signup } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();

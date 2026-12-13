@@ -3,6 +3,7 @@ import { motion, useMotionValue, useSpring, useInView, animate, useScroll, useTr
 import { api } from "../lib/api.js";
 import { Button, Reveal, Eyebrow } from "../components/ui.jsx";
 import EventCard from "../components/EventCard.jsx";
+import { useTitle } from "../lib/title.js";
 
 // Hero background: a venue's worth of seats, lighting up one after another.
 function SeatField() {
@@ -153,6 +154,7 @@ const STEPS = [
 ];
 
 export default function Home() {
+  useTitle(null);
   const [events, setEvents] = useState([]);
   useEffect(() => {
     api("/events?limit=6").then(({ data }) => setEvents(data)).catch(() => {});

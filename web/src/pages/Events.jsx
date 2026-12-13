@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { api } from "../lib/api.js";
-import { Page, Spinner, Empty, inputCls } from "../components/ui.jsx";
+import { Page, Empty, SkeletonList, inputCls } from "../components/ui.jsx";
 import EventCard from "../components/EventCard.jsx";
+import { useTitle } from "../lib/title.js";
 
 const SORTS = [
   ["starts_at", "Soonest"],
@@ -12,6 +13,7 @@ const SORTS = [
 ];
 
 export default function Events() {
+  useTitle("Events");
   // Filters live in the URL, so a filtered list can be shared or bookmarked.
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get("q") ?? "");
@@ -69,7 +71,7 @@ export default function Events() {
       {error ? (
         <div className="mt-12"><Empty title="Couldn't load events">{error.message}</Empty></div>
       ) : !result ? (
-        <Spinner />
+        <SkeletonList count={6} className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3" item="h-[360px] rounded-[28px]" />
       ) : result.data.length === 0 ? (
         <div className="mt-12"><Empty title="Nothing here (yet)">Try another search or city.</Empty></div>
       ) : (

@@ -6,6 +6,7 @@ import { useToast } from "../lib/toast.jsx";
 import { fromInput } from "../lib/format.js";
 import { Page, Button, Field, Empty, Spinner, inputCls } from "../components/ui.jsx";
 import EventArt from "../components/EventArt.jsx";
+import { useTitle } from "../lib/title.js";
 
 // Earliest allowed start: now, as "YYYY-MM-DDTHH:MM" in local time for the datetime-local input.
 const nowInput = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -21,6 +22,7 @@ const formOf = (e) => ({
 export default function EventEditor() {
   const { id } = useParams();
   const editing = Boolean(id);
+  useTitle(editing ? "Edit event" : "New event");
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();

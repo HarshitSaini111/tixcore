@@ -3,6 +3,7 @@ import { useParams } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../lib/api.js";
 import { Page, Button, Empty, Spinner, inputCls } from "../components/ui.jsx";
+import { useTitle } from "../lib/title.js";
 
 // The browser's own QR reader (Chrome, Edge, Android). Elsewhere, codes are typed or pasted.
 const canScan = typeof window !== "undefined" && "BarcodeDetector" in window;
@@ -11,6 +12,7 @@ const canScan = typeof window !== "undefined" && "BarcodeDetector" in window;
 export default function CheckIn() {
   const { id } = useParams();
   const [event, setEvent] = useState(null);
+  useTitle(event && `Check-in · ${event.title}`);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
   const [result, setResult] = useState(null); // { ok, title, detail }
